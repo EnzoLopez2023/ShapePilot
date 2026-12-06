@@ -126,3 +126,49 @@ test('a download with the same title as a library model stays separate without m
   assert.equal(trays.length, 2, JSON.stringify(trays.map((t) => [t.title, t.origin])))
   assert.notEqual(trays[0].dest, trays[1].dest)
 })
+
+test('a re-saved download of a library model joins that model instead of making "Title 2"', async () => {
+  const { mkdirSync, writeFileSync, utimesSync } = await import('node:fs')
+  const { bambuThreeMf, cubeTris } = await import('./helpers.js')
+  const { lib, dl, config } = fixture()
+  const old = new Date(Date.now() - 3600_000)
+  const put = (path, data) => {
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, data)
+    utimesSync(path, old, old)
+  }
+  const intake = () => {
+    const plan = buildPlan(config, scanAll(config, { cache: new ScanCache(config.cacheDir) }).records, { intakeOnly: true })
+    const result = applyPlan(config, plan, { kind: 'intake' })
+    assert.ok(result.results.every((r) => r.ok), JSON.stringify(result.results))
+    return plan
+  }
+
+  put(join(dl, 'S2.3mf'), bambuThreeMf({ title: 'Sanding Block', tris: cubeTris(30), modelId: 'US777' }))
+  intake()
+  const home = join(lib, '_Inbox', 'Sanding Block')
+  assert.ok(existsSync(join(home, 'S2.3mf')), tree(lib).join('\n'))
+  // Filed into a category by the user, as the inbox does.
+  const { renameSync } = await import('node:fs')
+  mkdirSync(join(lib, 'Workshop'))
+  renameSync(home, join(lib, 'Workshop', 'Sanding Block'))
+  const filed = join(lib, 'Workshop', 'Sanding Block')
+  const { id } = JSON.parse(readFileSync(join(filed, 'model.json'), 'utf8'))
+
+  // Same MakerWorld design re-sliced (different bytes, different plate), and the same shape with no id.
+  put(join(dl, 'S2.3mf'), bambuThreeMf({ title: 'Sanding Block', sliced: true, tris: cubeTris(31), modelId: 'US777' }))
+  put(join(dl, 'Sanding block copy', 'block.3mf'), bambuThreeMf({ title: 'Something else', tris: cubeTris(30), modelId: null }))
+  // A different design with the same title stays its own model.
+  put(join(dl, 'other.3mf'), bambuThreeMf({ title: 'Sanding Block', tris: cubeTris(32), modelId: 'US888' }))
+  const plan = intake()
+
+  const joined = plan.models.filter((m) => m.joins === id)
+  assert.equal(joined.length, 2, JSON.stringify(plan.models.map((m) => [m.title, m.dest, m.joins])))
+  assert.ok(joined.every((m) => m.dest === filed && m.category === 'Workshop' && m.title === 'Sanding Block'))
+  const files = tree(filed)
+  assert.ok(files.includes('S2.3mf') && files.includes('S2 2.3mf') && files.includes('Block.3mf') && files.length === 4, files.join('\n'))
+  assert.equal(JSON.parse(readFileSync(join(filed, 'model.json'), 'utf8')).id, id, 'model.json kept')
+  assert.ok(!tree(lib).some((p) => /Sanding Block 2\//.test(p)), tree(lib).join('\n'))
+  assert.ok(existsSync(join(lib, '_Inbox', 'Sanding Block', 'Other.3mf')), tree(lib).join('\n'))
+  assert.ok(!existsSync(join(dl, 'Sanding block copy')), 'emptied download folder removed')
+})

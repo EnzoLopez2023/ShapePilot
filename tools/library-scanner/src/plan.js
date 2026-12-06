@@ -199,6 +199,8 @@ export function buildPlan(config, records, { intakeOnly = false, now = Date.now(
     for (const other of rest) {
       // A download joins a library model only with hard evidence, not just a shared title.
       if (keep.origin !== other.origin && !sameModelEvidence(keep, other)) continue
+      // Two different MakerWorld designs that happen to share a title stay apart.
+      if (differentDesigns(keep, other)) continue
       keep.files.push(...other.files)
       keep.extras.push(...other.extras)
       for (const d of other.sourceDirs) keep.sourceDirs.add(d)
@@ -208,6 +210,11 @@ export function buildPlan(config, records, { intakeOnly = false, now = Date.now(
       units.delete(other.key)
     }
   }
+
+  // A new download of a model already in the library joins that model's folder. Re-saved or
+  // re-sliced 3MFs never match byte for byte, but they keep the MakerWorld id and the geometry.
+  const homes = libraryHomes(organized)
+  for (const unit of units.values()) if (unit.origin === 'intake') unit.home = findHome(unit, homes)
 
   // Exact duplicates (sha256): keep one copy, send the rest to the Trash.
   const winners = new Map() // sha -> { path, unitKey|null }
@@ -249,13 +256,15 @@ export function buildPlan(config, records, { intakeOnly = false, now = Date.now(
     const texts = [unit.title, unit.folderName, ...unit.files.flatMap((f) => [f.filename, f.relPath, ...(f.plates ?? []).flatMap((p) => p.objects ?? [])]), ...(unit.zip?.entries ?? []).map((e) => e.name)]
     const suggestedCategory = unit.files.some((f) => f.generator === 'shapepilot') ? 'ShapePilot' : guessCategory(config, texts)
     let category = unit.category
-    if (unit.status === 'skip') category = '_Archive'
+    if (unit.home) category = relative(root, unit.home.dir).split(sep)[0]
+    else if (unit.status === 'skip') category = '_Archive'
     else if (unit.origin === 'intake') category = suggestedCategory === 'ShapePilot' ? 'ShapePilot' : '_Inbox'
     else if (!category) category = suggestedCategory ?? '_Inbox'
 
     const model = {
       id: createHash('sha1').update([...unit.files.map((f) => f.path), unit.zip?.path ?? '', unit.key].sort().join('\n')).digest('hex').slice(0, 16),
-      title: unit.title,
+      title: unit.home?.title ?? unit.title,
+      joins: unit.home?.id ?? null,
       origin: unit.origin,
       sourceLabel: unit.sourceLabel,
       category,
@@ -271,10 +280,11 @@ export function buildPlan(config, records, { intakeOnly = false, now = Date.now(
       leadRecord: lead ? { meta: lead.meta, generator: lead.generator } : null,
     }
     if (hasContent) {
-      const destDir = uniqueDir(join(root, category), safeComponent(unit.title), takenDirs, unit.folder)
+      const destDir = unit.home?.dir ?? uniqueDir(join(root, category), safeComponent(unit.title), takenDirs, unit.folder)
       takenDirs.add(destDir)
       model.dest = destDir
-      const names = new Set()
+      // Joining an existing folder: never reuse a name already in it (S2.3mf -> S2 2.3mf).
+      const names = new Set(unit.home && existsSync(destDir) ? readdirSync(destDir).map((n) => n.toLowerCase()) : [])
       const claim = (name) => {
         const final = uniqueName(name, (n) => names.has(n.toLowerCase()))
         names.add(final.toLowerCase())
@@ -340,6 +350,55 @@ function sameModelEvidence(a, b) {
   const ka = keys(a)
   for (const k of keys(b)) if (ka.has(k)) return true
   return false
+}
+
+function designIds(unit) {
+  return new Set(unit.files.map((f) => f.meta?.DesignModelId).filter(Boolean))
+}
+
+/** Both carry MakerWorld ids and none is shared. */
+function differentDesigns(a, b) {
+  const ia = designIds(a)
+  const ib = designIds(b)
+  return ia.size > 0 && ib.size > 0 && ![...ib].some((id) => ia.has(id))
+}
+
+/** Evidence keys (MakerWorld id, geometry) -> model folders already in the library. */
+function libraryHomes(organized) {
+  const byKey = new Map()
+  const folders = new Map()
+  const add = (key, dir) => {
+    if (!byKey.has(key)) byKey.set(key, new Set())
+    byKey.get(key).add(dir)
+  }
+  for (const r of organized) {
+    if (!r.modelDir) continue
+    if (!folders.has(r.modelDir)) {
+      const json = readModelJson(r.modelDir)
+      if (!json) continue
+      folders.set(r.modelDir, { dir: r.modelDir, id: json.id, title: json.title, createdAt: json.createdAt ?? '' })
+      if (json.source?.modelId) add(`mw:${json.source.modelId}`, r.modelDir)
+    }
+    if (r.geomHash) add(`geom:${r.geomHash}`, r.modelDir)
+    if (r.meta?.DesignModelId) add(`mw:${r.meta.DesignModelId}`, r.modelDir)
+  }
+  return { byKey, folders }
+}
+
+/** The library model a download belongs to: the folder with the most shared evidence, oldest first. */
+function findHome(unit, { byKey, folders }) {
+  const hits = new Map()
+  for (const f of unit.files) {
+    const keys = new Set([f.geomHash && `geom:${f.geomHash}`, f.meta?.DesignModelId && `mw:${f.meta.DesignModelId}`].filter(Boolean))
+    for (const k of keys) for (const dir of byKey.get(k) ?? []) hits.set(dir, (hits.get(dir) ?? 0) + 1)
+  }
+  let best = null
+  for (const [dir, n] of hits) {
+    const home = folders.get(dir)
+    if (!home) continue
+    if (!best || n > best.n || (n === best.n && home.createdAt < best.home.createdAt)) best = { n, home }
+  }
+  return best?.home ?? null
 }
 
 const MAKERWORLD_ID = /^US[0-9a-f]{10,}\b/i
