@@ -82,5 +82,9 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     pool: 'forks',
+    // On CI, two forks rather than one per core. With every core busy, the
+    // parent process answered a worker's RPC too late on a slow runner
+    // ("Timeout calling onTaskUpdate", 2026-12-10) and failed a green run.
+    maxWorkers: process.env.CI ? 2 : undefined,
   },
 })
