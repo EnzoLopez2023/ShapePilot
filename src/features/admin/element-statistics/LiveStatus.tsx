@@ -6,6 +6,8 @@ import type {
   ElementConnectionState, ElementSnapshot, ElementStatus,
 } from '../../../../lib/contracts/elementStatistics.ts'
 import { instant, number } from './format.ts'
+import { FilamentColorCell } from './FilamentColorCell.tsx'
+import { slotFilamentName } from './filamentNames.ts'
 
 const stateLabels: Record<ElementConnectionState, string> = {
   unconfigured: 'Not configured', disabled: 'Monitoring disabled', connecting: 'Connecting',
@@ -114,17 +116,7 @@ export default function LiveStatus({ status, onSetup }: { status: ElementStatus;
                   <TableRow key={`${slot.amsId}/${slot.slotId}`}>
                     <TableCell>{slot.amsId === 'external' ? 'External' : `AMS ${slot.amsId}`} / {slot.slotId}</TableCell>
                     <TableCell>{slot.material ?? 'Unavailable'}{slot.subBrand ? ` / ${slot.subBrand}` : ''}</TableCell>
-                    <TableCell>
-                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                        {slot.color && /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(slot.color) && (
-                          <Box aria-hidden="true" sx={{
-                            width: 16, height: 16, border: '1px solid', borderColor: 'divider',
-                            bgcolor: `#${slot.color.replace('#', '')}`, borderRadius: '50%', flexShrink: 0,
-                          }} />
-                        )}
-                        <span>{slot.color ?? 'Unavailable'}</span>
-                      </Stack>
-                    </TableCell>
+                    <TableCell><FilamentColorCell color={slot.color} name={slotFilamentName(slot)} /></TableCell>
                     <TableCell align="right">{slot.remainingPercent === null ? 'Unavailable' : `${number(slot.remainingPercent)}%`}</TableCell>
                     <TableCell>{slot.empty === null ? 'Unreported' : slot.empty ? 'Empty' : 'Present'}</TableCell>
                   </TableRow>

@@ -13,6 +13,8 @@ import { listDocuments } from '../../../services/designDocuments.ts'
 import type { DocumentSummary } from '../../../services/designDocuments.ts'
 import { designPath, matchDesign } from './designLinks.ts'
 import { duration, grams, instant, length, resultLabels } from './format.ts'
+import { FilamentColorCell } from './FilamentColorCell.tsx'
+import { jobFilamentName } from './filamentNames.ts'
 
 export default function JobDetail({ connectionId, jobId, timeZone, onClose }: {
   connectionId: string; jobId: string; timeZone: string; onClose(): void
@@ -106,7 +108,7 @@ export default function JobDetail({ connectionId, jobId, timeZone, onClose }: {
                       <TableBody>{job.materials.map((material, index) => (
                         <TableRow key={index}>
                           <TableCell>{material.material ?? 'Unavailable'} / {material.filamentId ?? 'unreported'}</TableCell>
-                          <TableCell>{material.color ?? 'Unavailable'}</TableCell>
+                          <TableCell><FilamentColorCell color={material.color} name={jobFilamentName(material)} /></TableCell>
                           <TableCell align="right">{grams(material.estimatedWeightGrams)}</TableCell>
                           <TableCell>{material.nozzleId ?? 'unreported'} / {material.amsId ?? 'unreported'} / {material.slotId ?? 'unreported'}</TableCell>
                         </TableRow>
