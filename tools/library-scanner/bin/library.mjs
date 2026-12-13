@@ -151,6 +151,7 @@ switch (command) {
   case 'sync': {
     const result = await runSync(config)
     console.log(`Synced ${result.models} models (${result.thumbsUploaded} new thumbnails, ${result.edits} edits pulled, ${result.missing} missing). Plan: ${result.planModels} models waiting to be organized.`)
+    for (const m of result.merged) console.log(m.ok ? `  merged ${m.merged} duplicate(s) into ${m.keep}` : `  ✗ merging into ${m.keep}: ${m.error}`)
     break
   }
   case 'run': {
@@ -166,6 +167,7 @@ switch (command) {
       try {
         const result = await runSync(config, { cache })
         console.log(`[${new Date().toISOString()}] synced ${result.models} models`)
+        for (const m of result.merged) console.log(m.ok ? `  merged ${m.merged} duplicate(s) into ${m.keep} (undo ${m.batch})` : `  ✗ merging into ${m.keep}: ${m.error}`)
       } catch (err) {
         console.error(`[${new Date().toISOString()}] sync failed: ${err.message}`)
         process.exitCode = 1

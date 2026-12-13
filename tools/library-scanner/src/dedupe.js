@@ -9,12 +9,38 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import { MODEL_JSON, readModelJson, serializeModelJson } from './modeljson.js'
 import { walkModelJsons } from './models.js'
-import { OpLog, move, rewrite, trash } from './fsops.js'
+import { OpLog, move, readLog, rewrite, trash } from './fsops.js'
 import { isGenericTitle, safeComponent } from './names.js'
 
 const STATUS_RANK = { printed: 5, failed: 4, queued: 3, want: 3, inbox: 2, skip: 1 }
 const UNFILED = new Set(['_Inbox', '_Archive'])
 const LITTER = new Set(['.DS_Store', 'Icon\r', 'desktop.ini', 'Thumbs.db'])
+
+const pairKey = (a, b) => [a, b].sort().join('|')
+
+/** Pairs of model ids whose merge was undone from History: the person wants them apart. */
+function keptApart(root) {
+  const log = readLog(root)
+  const undone = new Set(log.filter((e) => e.op === 'undo').map((e) => e.undoes))
+  const apart = new Set()
+  for (const e of log) {
+    if (e.op !== 'merge' || !undone.has(e.batch)) continue
+    for (const id of e.merged ?? []) apart.add(pairKey(e.keep, id))
+  }
+  return apart
+}
+
+/** Both passes, as every sync runs them: MakerWorld designs first, then same titles. */
+export function autoDedupe(config) {
+  const merged = []
+  for (const by of ['design', 'title']) {
+    const groups = planDedupe(config, { by })
+    if (!groups.length) continue
+    const { batch, results } = applyDedupe(config, groups)
+    merged.push(...results.map((r) => ({ ...r, batch })))
+  }
+  return merged
+}
 
 const titleKey = (title) => String(title ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
@@ -25,6 +51,7 @@ const titleKey = (title) => String(title ?? '').toLowerCase().replace(/[^\p{L}\p
  */
 export function planDedupe(config, { by = 'design' } = {}) {
   const root = config.libraryRoot
+  const apart = keptApart(root)
   const byDesign = new Map()
   for (const dir of walkModelJsons(root)) {
     const json = readModelJson(dir)
@@ -45,8 +72,9 @@ export function planDedupe(config, { by = 'design' } = {}) {
       String(a.json.createdAt ?? '').localeCompare(String(b.json.createdAt ?? '')) ||
       Number(/ \d+$/.test(basename(a.dir))) - Number(/ \d+$/.test(basename(b.dir))) ||
       a.dir.localeCompare(b.dir))
-    const [keep, ...merge] = items
-    groups.push({ design, keep, merge })
+    const [keep, ...rest] = items
+    const merge = rest.filter((m) => !apart.has(pairKey(keep.json.id, m.json.id)))
+    if (merge.length) groups.push({ design, keep, merge })
   }
   return groups.sort((a, b) => a.keep.dir.localeCompare(b.keep.dir))
 }
@@ -122,6 +150,7 @@ export function applyDedupe(config, groups, { dryRun = false } = {}) {
         dir = move(log, dir, plain)
       }
       rewrite(log, join(dir, MODEL_JSON), serializeModelJson(mergedJson(keep, merge)))
+      log.record({ op: 'merge', keep: keep.json.id, merged: merge.map((m) => m.json.id) })
       results.push({ ok: true, design: group.design, keep: relative(config.libraryRoot, dir), merged: merge.length, moved, duplicates })
     } catch (err) {
       results.push({ ok: false, design: group.design, keep: relative(config.libraryRoot, keep.dir), error: err.message })

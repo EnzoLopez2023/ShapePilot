@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { applyDedupe, planDedupe } from '../src/dedupe.js'
+import { applyDedupe, autoDedupe, planDedupe } from '../src/dedupe.js'
 import { undoBatch } from '../src/fsops.js'
 import { fixture } from './helpers.js'
 
@@ -62,4 +62,21 @@ test('same-title copies fold together, but never generic titles or two different
   const json = read(join(lib, 'ShapePilot/Womier'))
   assert.equal(json.source.modelId, 'US9', 'the MakerWorld link is kept')
   assert.deepEqual(readdirSync(join(lib, 'ShapePilot/Womier')).sort(), ['model.json', 'w 2.3mf', 'w.3mf'])
+})
+
+test('sync merges both kinds on its own, and never redoes a merge that was undone', () => {
+  const { lib, config } = fixture()
+  modelFolder(lib, 'X2D/Riser', { id: 'ffffffff-0001', title: 'Riser', createdAt: '2026-10-01', source: { modelId: 'US5' } }, { 'r.3mf': 'r1' })
+  modelFolder(lib, 'X2D/Riser 2', { id: 'ffffffff-0002', title: 'Riser v2', createdAt: '2026-10-02', source: { modelId: 'US5' } }, { 'r.3mf': 'r2' })
+  modelFolder(lib, 'ShapePilot/Tray', { id: 'ffffffff-0003', title: 'Tray A', createdAt: '2026-10-01' }, { 't.3mf': 't1' })
+  modelFolder(lib, 'Systainer/Tray A', { id: 'ffffffff-0004', title: 'Tray A', createdAt: '2026-10-02' }, { 't.3mf': 't2' })
+
+  const merged = autoDedupe(config)
+  assert.deepEqual(merged.map((m) => [m.ok, m.keep]), [[true, 'X2D/Riser'], [true, 'ShapePilot/Tray']])
+  assert.deepEqual(autoDedupe(config), [], 'a second sync has nothing to do')
+
+  undoBatch(lib, merged[1].batch)
+  assert.ok(existsSync(join(lib, 'Systainer/Tray A/t.3mf')))
+  assert.deepEqual(autoDedupe(config), [], 'the undone pair stays apart')
+  assert.ok(existsSync(join(lib, 'Systainer/Tray A/t.3mf')))
 })

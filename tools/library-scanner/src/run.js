@@ -9,6 +9,7 @@ import { OpLog, move, rewrite, trash } from './fsops.js'
 import { modelIndex } from './models.js'
 import { LibraryClient, applyEdits, buildSnapshot, pushSnapshot } from './sync.js'
 import { safeComponent } from './names.js'
+import { autoDedupe } from './dedupe.js'
 
 let queue = Promise.resolve()
 
@@ -60,16 +61,18 @@ export async function runSync(config, { cache = new ScanCache(config.cacheDir), 
   const client = new LibraryClient(config, fetchImpl)
   const startedAt = new Date().toISOString()
   const { edits: pending } = await client.call('GET', '/api/library/sync/edits')
-  const { edits, models, plan } = await lock(() => {
+  const { edits, merged, models, plan } = await lock(() => {
     const applied = applyEdits(config, pending, modelIndex(config.libraryRoot))
+    // After the edits, so a merged model.json carries them; before the scan, so it sees the result.
+    const merged = autoDedupe(config)
     const { records } = scanAll(config, { cache })
     const plan = buildPlan(config, records, { cache })
     cache.save()
     savePlan(config, plan)
-    return { edits: applied, models: buildSnapshot(config, records), plan }
+    return { edits: applied, merged, models: buildSnapshot(config, records), plan }
   })
   const pushed = await pushSnapshot(config, client, { models, plan, cache, startedAt })
-  return { edits, ...pushed, planModels: plan.models.length }
+  return { edits, merged, ...pushed, planModels: plan.models.length }
 }
 
 export function applySavedPlan(config, ids) {
