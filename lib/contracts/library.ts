@@ -342,6 +342,12 @@ export interface SyncedModel {
   thumbHash: string | null
   gallery: string[]
   files: SyncedFile[]
+  /**
+   * Ids of duplicate models the organizer folded into this one (model.json's
+   * `mergedFrom`). Their prints, collections and favorite move here and their
+   * rows go away; sent on every sync, so it is a no-op once done.
+   */
+  mergedFrom: string[]
 }
 
 const bbox = (value: unknown): Bbox | null => {
@@ -401,6 +407,9 @@ export function cleanSyncedModel(raw: unknown): SyncedModel {
     thumbHash: typeof raw.thumb === 'string' && SHA256_RE.test(raw.thumb) ? raw.thumb : null,
     gallery: list(raw.gallery).filter((h): h is string => typeof h === 'string' && SHA256_RE.test(h)).slice(0, 40),
     files,
+    mergedFrom: [...new Set(list(raw.mergedFrom))]
+      .filter((id): id is string => typeof id === 'string' && MODEL_ID_RE.test(id) && id !== raw.id)
+      .slice(0, 100),
   }
 }
 

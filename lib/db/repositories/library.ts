@@ -420,6 +420,32 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
       @filaments, @generator, @thumbHash
     )`)
 
+  // Folding a duplicate into the model that absorbed its files (see SyncedModel.mergedFrom).
+  const moveAliasPrints = db.prepare<[string, ...O, string]>(
+    `UPDATE library_prints SET model_id = ? WHERE ${WHERE_OWNER} AND model_id = ?`)
+  const copyAliasMemberships = db.prepare<[string, ...O, string]>(`
+    INSERT OR IGNORE INTO library_collection_models (collection_id, model_id, added_at)
+    SELECT collection_id, ?, added_at FROM library_collection_models
+    WHERE collection_id IN (SELECT id FROM library_collections WHERE ${WHERE_OWNER}) AND model_id = ?`)
+  const dropAliasMemberships = db.prepare<[...O, string]>(`
+    DELETE FROM library_collection_models
+    WHERE collection_id IN (SELECT id FROM library_collections WHERE ${WHERE_OWNER}) AND model_id = ?`)
+  const inheritAliasFlags = db.prepare<[number, string | null, ...O, string]>(`
+    UPDATE library_models SET favorite = MAX(favorite, ?), bambu_hub_url = COALESCE(bambu_hub_url, ?)
+    WHERE ${WHERE_OWNER} AND id = ?`)
+  const dropAlias = db.prepare<[...O, string]>(`DELETE FROM library_models WHERE ${WHERE_OWNER} AND id = ?`)
+  const absorbAliases = (owner: Owner, id: string, aliases: string[]) => {
+    for (const alias of aliases) {
+      const row = getModelRow.get(...own(owner), alias)
+      if (!row) continue
+      moveAliasPrints.run(id, ...own(owner), alias)
+      copyAliasMemberships.run(id, ...own(owner), alias)
+      dropAliasMemberships.run(...own(owner), alias)
+      inheritAliasFlags.run(row.favorite, row.bambu_hub_url, ...own(owner), id)
+      dropAlias.run(...own(owner), alias)
+    }
+  }
+
   const syncModels = db.transaction((owner: Owner, models: SyncedModel[], seen: string) => {
     const base = { tenant: owner.tenantId, oid: owner.oid }
     for (const model of models) {
@@ -502,6 +528,7 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
           thumbHash: f.thumbHash,
         })
       }
+      if (model.mergedFrom?.length) absorbAliases(owner, model.id, model.mergedFrom)
     }
   })
 

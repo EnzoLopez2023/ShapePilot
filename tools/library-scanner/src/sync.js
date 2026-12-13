@@ -75,6 +75,7 @@ export function buildSnapshot(config, records) {
       createdAt: json.createdAt ?? null,
       thumb: hero,
       gallery,
+      mergedFrom: json.mergedFrom ?? [],
       files: files.map((f) => ({
         relPath: relative(root, f.path),
         filename: f.filename,

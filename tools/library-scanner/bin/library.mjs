@@ -11,6 +11,7 @@
 //   run                       intake then sync (what the launchd agent runs)
 //   serve                     local helper for the ShapePilot web app
 //   install | uninstall       launchd agents (Downloads watcher + helper)
+//   dedupe [--dry-run]        fold folders of the same MakerWorld design into one
 //   batches                   list logged batches
 //   undo <batch> [--dry-run]  reverse one batch
 //   status                    config + counts
@@ -23,6 +24,7 @@ import { CONFIG_PATH, loadConfig, saveConfig } from '../src/config.js'
 import { ScanCache, scanAll } from '../src/scan.js'
 import { applyPlan, buildPlan } from '../src/plan.js'
 import { listBatches, undoBatch } from '../src/fsops.js'
+import { applyDedupe, planDedupe } from '../src/dedupe.js'
 import { planPath, runIntake, runSync } from '../src/run.js'
 import { createHelper } from '../src/helper.js'
 import { install, uninstall } from '../src/launchd.js'
@@ -116,6 +118,28 @@ switch (command) {
     const result = runIntake(config, { dryRun })
     if (!result.filed.length && !result.failed.length) console.log(result.waiting ? `Waiting for ${result.waiting} download(s) to finish.` : 'Nothing new in Downloads.')
     reportIntake(result)
+    break
+  }
+  case 'dedupe': {
+    // Pull edits made in the app first: the merged model.json must not overwrite them.
+    if (!dryRun && config.deviceToken) await runSync(config)
+    const groups = planDedupe(config)
+    if (!groups.length) {
+      console.log('No duplicate MakerWorld designs.')
+      break
+    }
+    const result = applyDedupe(config, groups, { dryRun })
+    for (const r of result.results) {
+      console.log(r.ok ? `  ${r.keep}  ← ${r.merged} folder(s), ${r.moved} file(s) moved, ${r.duplicates} identical to Trash` : `  ✗ ${r.keep}: ${r.error}`)
+    }
+    console.log(`${dryRun ? '[dry run] ' : ''}Batch ${result.batch}: ${result.results.filter((r) => r.ok).length} of ${groups.length} designs merged`)
+    if (!dryRun) {
+      console.log(`Undo with: npm run library -- undo ${result.batch}`)
+      if (config.deviceToken) {
+        const synced = await runSync(config)
+        console.log(`Synced ${synced.models} models.`)
+      }
+    }
     break
   }
   case 'connect': {

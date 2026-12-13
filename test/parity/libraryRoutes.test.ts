@@ -297,6 +297,29 @@ describe('the pages', () => {
     expect(collections.body.find(c => c.id === gifts.body.id)?.count).toBe(1)
   })
 
+  test('a duplicate folded into another model hands over its prints, collections and favorite', async () => {
+    await server.fetchJson(`/api/library/models/${SECOND_ID}/prints`, { method: 'POST', token: OWNER, body: JSON.stringify({}) })
+    await server.fetchJson(`/api/library/models/${SECOND_ID}`, {
+      method: 'PUT', token: OWNER, body: JSON.stringify({ favorite: true, bambuHubUrl: 'https://example.com/hub/1' }),
+    })
+    const gifts = await server.fetchJson<LibraryCollection>('/api/library/collections', {
+      method: 'POST', token: OWNER, body: JSON.stringify({ name: 'Gifts', kind: 'manual', modelIds: [SECOND_ID] }),
+    })
+    const device = await deviceToken()
+    const merge = () => sync(device, '/models', {
+      startedAt: '2026-10-16T00:00:00.000Z',
+      models: [syncedModel({ mergedFrom: [SECOND_ID, MODEL_ID, 'bad id'] })],
+    })
+    expect((await merge()).status).toBe(200)
+    expect((await merge()).status).toBe(200) // every later sync repeats it: a no-op
+
+    expect((await server.fetchJson(`/api/library/models/${SECOND_ID}`, { token: OWNER })).status).toBe(404)
+    const detail = (await server.fetchJson<LibraryModelDetail>(`/api/library/models/${MODEL_ID}`, { token: OWNER })).body
+    expect(detail).toMatchObject({ favorite: true, bambuHubUrl: 'https://example.com/hub/1', printedCount: 1, collectionIds: [gifts.body.id] })
+    const page = await server.fetchJson<LibraryModelPage>('/api/library/models', { token: OWNER })
+    expect(page.body.items.map(m => m.id)).toEqual([MODEL_ID])
+  })
+
   test('same geometry across models is reported as a duplicate group', async () => {
     const device = await deviceToken()
     const copy = syncedModel().files[0]
