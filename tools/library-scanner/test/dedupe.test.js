@@ -46,3 +46,20 @@ test('folders of one MakerWorld design fold into the filed, oldest one', () => {
   assert.ok(existsSync(join(lib, 'Workshop/Block 2/S2.3mf')) && existsSync(join(lib, 'Workshop/Block 3/photo.jpg')) && existsSync(join(lib, '_Inbox/Block/S2.3mf')))
   assert.equal(read(join(lib, 'Workshop/Block 2')).mergedFrom, undefined)
 })
+
+test('same-title copies fold together, but never generic titles or two different designs', () => {
+  const { lib, config } = fixture()
+  modelFolder(lib, 'ShapePilot/Womier', { id: 'cccccccc-0001', title: 'Womier - Brown', createdAt: '2026-10-01' }, { 'w.3mf': 'v1' })
+  modelFolder(lib, 'Systainer/Womier', { id: 'cccccccc-0002', title: 'Womier – brown', createdAt: '2026-11-01', source: { site: 'makerworld', modelId: 'US9' } }, { 'w.3mf': 'v2' })
+  modelFolder(lib, '_Archive/Untitled model', { id: 'dddddddd-0001', title: 'Untitled model', createdAt: '2026-10-01' }, { 'u.3mf': 'u1' })
+  modelFolder(lib, 'Systainer/Untitled model', { id: 'dddddddd-0002', title: 'Untitled model', createdAt: '2026-10-02' }, { 'u.3mf': 'u2' })
+  modelFolder(lib, 'X2D/Stand', { id: 'eeeeeeee-0001', title: 'Stand', createdAt: '2026-10-01', source: { modelId: 'US1' } }, { 's.3mf': 's1' })
+  modelFolder(lib, 'X2D/Stand 2', { id: 'eeeeeeee-0002', title: 'Stand', createdAt: '2026-10-02', source: { modelId: 'US2' } }, { 's.3mf': 's2' })
+
+  const groups = planDedupe(config, { by: 'title' })
+  assert.deepEqual(groups.map((g) => [g.keep.json.id, g.merge.map((m) => m.json.id)]), [['cccccccc-0001', ['cccccccc-0002']]])
+  applyDedupe(config, groups)
+  const json = read(join(lib, 'ShapePilot/Womier'))
+  assert.equal(json.source.modelId, 'US9', 'the MakerWorld link is kept')
+  assert.deepEqual(readdirSync(join(lib, 'ShapePilot/Womier')).sort(), ['model.json', 'w 2.3mf', 'w.3mf'])
+})

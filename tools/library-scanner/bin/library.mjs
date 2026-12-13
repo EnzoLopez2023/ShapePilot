@@ -11,7 +11,7 @@
 //   run                       intake then sync (what the launchd agent runs)
 //   serve                     local helper for the ShapePilot web app
 //   install | uninstall       launchd agents (Downloads watcher + helper)
-//   dedupe [--dry-run]        fold folders of the same MakerWorld design into one
+//   dedupe [--titles] [--dry-run]  fold folders of the same MakerWorld design (or title) into one
 //   batches                   list logged batches
 //   undo <batch> [--dry-run]  reverse one batch
 //   status                    config + counts
@@ -123,9 +123,9 @@ switch (command) {
   case 'dedupe': {
     // Pull edits made in the app first: the merged model.json must not overwrite them.
     if (!dryRun && config.deviceToken) await runSync(config)
-    const groups = planDedupe(config)
+    const groups = planDedupe(config, { by: flags.has('--titles') ? 'title' : 'design' })
     if (!groups.length) {
-      console.log('No duplicate MakerWorld designs.')
+      console.log(flags.has('--titles') ? 'No duplicate titles.' : 'No duplicate MakerWorld designs.')
       break
     }
     const result = applyDedupe(config, groups, { dryRun })

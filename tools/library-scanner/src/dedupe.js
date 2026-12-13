@@ -10,19 +10,27 @@ import { basename, dirname, join, relative, sep } from 'node:path'
 import { MODEL_JSON, readModelJson, serializeModelJson } from './modeljson.js'
 import { walkModelJsons } from './models.js'
 import { OpLog, move, rewrite, trash } from './fsops.js'
-import { safeComponent } from './names.js'
+import { isGenericTitle, safeComponent } from './names.js'
 
 const STATUS_RANK = { printed: 5, failed: 4, queued: 3, want: 3, inbox: 2, skip: 1 }
 const UNFILED = new Set(['_Inbox', '_Archive'])
 const LITTER = new Set(['.DS_Store', 'Icon\r', 'desktop.ini', 'Thumbs.db'])
 
-/** Groups of model folders sharing a MakerWorld id; the first of each is the one kept. */
-export function planDedupe(config) {
+const titleKey = (title) => String(title ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/**
+ * Groups of duplicate model folders; the first of each is the one kept.
+ * `by: 'design'` groups on the MakerWorld id; `by: 'title'` on the title, never
+ * a generic one ("Untitled model") nor two different MakerWorld designs.
+ */
+export function planDedupe(config, { by = 'design' } = {}) {
   const root = config.libraryRoot
   const byDesign = new Map()
   for (const dir of walkModelJsons(root)) {
     const json = readModelJson(dir)
-    const design = json?.source?.modelId
+    const design = by === 'title'
+      ? (isGenericTitle(json?.title) ? null : titleKey(json.title))
+      : json?.source?.modelId
     if (!design) continue
     if (!byDesign.has(design)) byDesign.set(design, [])
     byDesign.get(design).push({ dir, json, category: relative(root, dir).split(sep)[0] })
@@ -30,6 +38,7 @@ export function planDedupe(config) {
   const groups = []
   for (const [design, items] of byDesign) {
     if (items.length < 2) continue
+    if (by === 'title' && new Set(items.map((i) => i.json.source?.modelId).filter(Boolean)).size > 1) continue
     // Keep a filed copy over one still in _Inbox/_Archive, then the oldest, then the unnumbered name.
     items.sort((a, b) =>
       Number(UNFILED.has(a.category)) - Number(UNFILED.has(b.category)) ||
@@ -72,7 +81,10 @@ function mergedJson(keep, merge) {
     designer: first('designer'),
     license: first('license'),
     description: first('description'),
-    source: { ...keep.json.source, url: keep.json.source?.url ?? all.find((j) => j.source?.url)?.source.url ?? null },
+    source: {
+      ...(keep.json.source?.modelId ? keep.json.source : all.find((j) => j.source?.modelId)?.source ?? keep.json.source),
+      url: all.find((j) => j.source?.url)?.source.url ?? null,
+    },
     mergedFrom: [...new Set([...(keep.json.mergedFrom ?? []), ...merge.flatMap((m) => [m.json.id, ...(m.json.mergedFrom ?? [])])])],
   }
 }
