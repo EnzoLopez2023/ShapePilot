@@ -7,12 +7,16 @@ import UploadIcon from '@mui/icons-material/UploadFileOutlined'
 import EditIcon from '@mui/icons-material/EditOutlined'
 import DeleteIcon from '@mui/icons-material/DeleteOutline'
 import AddIcon from '@mui/icons-material/Add'
+import DownloadIcon from '@mui/icons-material/FileDownloadOutlined'
 import { LABEL_LIST_LIMITS, parseLabelFile } from '../../../../lib/contracts/gridfinity.ts'
 import { useConfirm } from '../../../components/ConfirmDialogProvider.tsx'
 import { EmptyState, LoadingState } from '../../../components/LoadingState.tsx'
 import type { LabelList } from '../model/types.ts'
 import * as api from '../service.ts'
 import { suggestBinSize } from '../model/labelSize.ts'
+import { labelListsCsv } from '../model/labelListsCsv.ts'
+import { LABEL_CSV_MIME } from '../../../export/xlsx.ts'
+import { triggerDownload } from '../../../export/download.ts'
 
 /** How "a bin per label" comes out: separate STLs, or laid out on build plates. */
 export interface BatchOptions {
@@ -112,6 +116,12 @@ export default function LabelListsPanel(
     } catch (e) { onError((e as Error).message) } finally { setBatch(null) }
   }
 
+  const exportCsv = () => {
+    triggerDownload(labelListsCsv(lists), 'label-lists.csv', LABEL_CSV_MIME)
+    const labels = lists.reduce((n, list) => n + list.items.length, 0)
+    onToast(`Exported ${labels} labels from ${lists.length} ${lists.length === 1 ? 'list' : 'lists'}`)
+  }
+
   const draft = editing ? parseLabelFile(editing.text) : null
   const draftCount = draft?.items.length ?? 0
 
@@ -124,6 +134,13 @@ export default function LabelListsPanel(
             <IconButton size="small" aria-label="New label list" onClick={() => setEditing({ name: '', text: '' })}>
               <AddIcon fontSize="small" />
             </IconButton>
+          </Tooltip>
+          <Tooltip title="Export all lists to one CSV">
+            <span>
+              <IconButton size="small" aria-label="Export all label lists as CSV" disabled={!lists.length} onClick={exportCsv}>
+                <DownloadIcon fontSize="small" />
+              </IconButton>
+            </span>
           </Tooltip>
           <Button size="small" startIcon={<UploadIcon />} onClick={() => fileInput.current?.click()}>
             Upload .txt
