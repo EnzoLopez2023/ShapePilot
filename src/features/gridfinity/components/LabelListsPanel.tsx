@@ -14,8 +14,8 @@ import { EmptyState, LoadingState } from '../../../components/LoadingState.tsx'
 import type { LabelList } from '../model/types.ts'
 import * as api from '../service.ts'
 import { suggestBinSize } from '../model/labelSize.ts'
-import { labelListsCsv } from '../model/labelListsCsv.ts'
-import { LABEL_CSV_MIME } from '../../../export/xlsx.ts'
+import { labelListsWorkbook } from '../model/labelListsSheet.ts'
+import { XLSX_MIME } from '../../../export/xlsx.ts'
 import { triggerDownload } from '../../../export/download.ts'
 
 /** How "a bin per label" comes out: separate STLs, or laid out on build plates. */
@@ -116,8 +116,8 @@ export default function LabelListsPanel(
     } catch (e) { onError((e as Error).message) } finally { setBatch(null) }
   }
 
-  const exportCsv = () => {
-    triggerDownload(labelListsCsv(lists), 'label-lists.csv', LABEL_CSV_MIME)
+  const exportSheet = () => {
+    triggerDownload(labelListsWorkbook(lists), 'label-lists.xlsx', XLSX_MIME)
     const labels = lists.reduce((n, list) => n + list.items.length, 0)
     onToast(`Exported ${labels} labels from ${lists.length} ${lists.length === 1 ? 'list' : 'lists'}`)
   }
@@ -135,9 +135,9 @@ export default function LabelListsPanel(
               <AddIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Export all lists to one CSV">
+          <Tooltip title="Export all lists to one Excel file">
             <span>
-              <IconButton size="small" aria-label="Export all label lists as CSV" disabled={!lists.length} onClick={exportCsv}>
+              <IconButton size="small" aria-label="Export all label lists to Excel" disabled={!lists.length} onClick={exportSheet}>
                 <DownloadIcon fontSize="small" />
               </IconButton>
             </span>
