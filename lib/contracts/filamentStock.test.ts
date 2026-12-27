@@ -77,6 +77,13 @@ describe('matching a slot', () => {
     assert.equal(unbranded.slots.length, 1)
   })
 
+  // Bambu reports Clear as black at no opacity.
+  test('a clear spool is Clear in its own line, and black in any other is still black', () => {
+    assert.equal(matchAmsSlot({ subBrand: 'PETG Translucent', color: '#00000000' }),
+      'bambu-lab/petg/translucent/clear-32101')
+    assert.equal(matchAmsSlot({ subBrand: 'PETG HF', color: '#000000FF' }), 'bambu-lab/petg/hf/black-33102')
+  })
+
   test('labels slots from one, as the printer does', () => {
     assert.equal(slotLabel({ amsId: '0', slotId: '3' }), 'AMS 1 · slot 4')
     assert.equal(slotLabel({ amsId: 'external', slotId: '0' }), 'AMS external · slot 0')

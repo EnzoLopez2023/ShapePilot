@@ -19,6 +19,9 @@ import { filamentLineById } from '../../../../lib/contracts/bambuFilaments.ts'
  * profile for each line uses. They are the one thing on the label worth
  * checking against your own slicer: a wrong colour name is obvious on the
  * shelf, a wrong temperature is not.
+ *
+ * The translucents are held back by flow, not speed: Studio caps them at 6 and
+ * 12 mm³/s, which on a 0.2 mm layer is about 70 and 140 mm/s.
  */
 export const PRINT_SETTINGS: Readonly<Record<string, { speed: string; temp: string }>> = {
   'bambu-lab/pla/basic': { speed: '200 mm/s', temp: '220 °C' },
@@ -26,10 +29,12 @@ export const PRINT_SETTINGS: Readonly<Record<string, { speed: string; temp: stri
   'bambu-lab/pla/basic-gradient': { speed: '200 mm/s', temp: '220 °C' },
   'bambu-lab/pla/silk-plus': { speed: '200 mm/s', temp: '230 °C' },
   'bambu-lab/pla/silk-multi-color': { speed: '200 mm/s', temp: '230 °C' },
+  'bambu-lab/pla/translucent': { speed: '140 mm/s', temp: '220 °C' },
   'bambu-lab/pla/wood': { speed: '200 mm/s', temp: '220 °C' },
   'bambu-lab/petg/basic': { speed: '200 mm/s', temp: '255 °C' },
   'bambu-lab/petg/hf': { speed: '200 mm/s', temp: '255 °C' },
   'bambu-lab/petg/matte': { speed: '200 mm/s', temp: '255 °C' },
+  'bambu-lab/petg/translucent': { speed: '70 mm/s', temp: '245 °C' },
   'bambu-lab/abs/basic': { speed: '200 mm/s', temp: '260 °C' },
 }
 

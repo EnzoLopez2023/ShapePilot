@@ -58,6 +58,19 @@ test('a colour the catalogue does not have is proposed unmatched, not guessed', 
   expect(warnings.some(warning => warning.includes('matches no catalogue colour'))).toBe(true)
 })
 
+test('reads a translucent refill, Clear among them', () => {
+  const colour = fixture.find(item => item.str.includes('(11203)'))!
+  const name = fixture
+    .filter(item => item.page === colour.page && item.str.trim() === 'PLA Matte' && item.y > colour.y)
+    .sort((a, b) => a.y - b.y)[0]
+  const { order, warnings } = parseBambuInvoice(fixture.map(item => (
+    item === name ? { ...item, str: 'PETG Translucent' }
+      : item === colour ? { ...item, str: item.str.replace(/[A-Z][a-z]+ \(11203\)/, 'Clear (32101)') } : item)))
+  expect(warnings).toEqual([])
+  expect(order.lines.some(line =>
+    line.key === 'bambu-lab/petg/translucent/clear-32101' && line.variant === 'refill')).toBe(true)
+})
+
 test('an adjustment it does not know is said out loud', () => {
   const label = fixture.find(item => item.str === 'Order Discount')!
   const coupon = fixture.map(item => (item === label ? { ...item, str: 'Coupon' } : item))
