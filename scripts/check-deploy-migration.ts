@@ -168,6 +168,12 @@ const ROLLBACK_COMPATIBLE_LEDGER = [
     name: 'cabinet designs',
     checksum: 'cffa7689de7f9ea6b075754c1e6719a84eec1263b8f724139c57dbf3a44433ab',
   },
+  {
+    ordinal: 23,
+    id: '024-filament-delivery',
+    name: 'filament order delivery',
+    checksum: '3872be084901315bae1ac3283e92adc897b91d59f6e4c906bce0dc89dd602b76',
+  },
 ] as const
 
 const REQUIRED_TABLES = [

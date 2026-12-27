@@ -113,6 +113,7 @@ function Bay({ bay, stock, onOpen }: { bay: AmsBay; stock?: ColorStock; onOpen?:
             </>
           )}
           {reorder && ' · reorder'}
+          {stock?.status === 'ordered' && ` · ${stock.onOrder} on the way`}
           {stock?.status === 'covered' && ' · spare on shelf'}
         </Typography>
       </Box>

@@ -50,6 +50,12 @@ const stubFetch = () => vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?:
       : order))
     return Response.json({ invoice: {} })
   }
+  const delivery = /\/api\/filaments\/orders\/([^/]+)\/delivery$/.exec(path)
+  if (delivery && method === 'PUT') {
+    const { deliveredAt } = JSON.parse(String(init?.body)) as { deliveredAt: string | null }
+    orders = orders.map(order => (order.id === delivery[1] ? { ...order, deliveredAt } : order))
+    return Response.json({ order: orders.find(order => order.id === delivery[1]) })
+  }
   const remove = /\/api\/filaments\/orders\/([^/]+)$/.exec(path)
   if (remove && method === 'DELETE') {
     deleted.push(remove[1])
@@ -105,7 +111,8 @@ test('an invoice is proposed for checking, and only saved when asked', async () 
   assert.equal(sent.lines.length, 10)
   // The reader's own bookkeeping stays behind.
   assert.ok(sent.lines.every(line => !('unmatched' in line)))
-  await screen.findByText('1 order saved.')
+  await screen.findByText('1 order saved. Mark it delivered when it arrives.')
+  assert.equal(sent.deliveredAt, null, 'an invoice is on its way unless said otherwise')
   // The PDF itself is kept with the order it became, for reference.
   assert.deepEqual(kept, [{ id: 'o1', filename: 'invoice.pdf' }])
   const card = await screen.findByRole('region', { name: /Order us000000000000000001$/ })
@@ -141,6 +148,7 @@ test('rolls without an invoice are added by hand, from a colour sheet link', asy
   assert.equal(posted[0].source, 'manual')
   assert.equal(posted[0].orderNumber, null)
   assert.equal(posted[0].note, 'Best Buy')
+  assert.equal(posted[0].deliveredAt, posted[0].orderedAt, 'rolls added by hand are in hand')
   assert.deepEqual(posted[0].lines.map(line => [line.key, line.variant, line.quantity, line.unitPrice]), [
     ['bambu-lab/pla/matte/mandarin-orange-11300', 'spool', 1, null],
   ])
@@ -150,7 +158,7 @@ test('rolls without an invoice are added by hand, from a colour sheet link', asy
 test('an order is deleted only after confirming', async () => {
   const user = userEvent.setup()
   orders = [{
-    id: 'o1', createdAt: '', invoice: null, source: 'manual', orderNumber: null, orderedAt: '2026-09-04', currency: 'USD',
+    id: 'o1', createdAt: '', invoice: null, source: 'manual', orderNumber: null, orderedAt: '2026-09-04', deliveredAt: '2026-09-04', currency: 'USD',
     orderDiscount: 0, credit: 0, shipping: 0, grandTotal: null, note: 'Best Buy',
     lines: [{
       key: 'bambu-lab/pla/basic/black-10101', description: 'Black', sku: null, variant: 'spool',
@@ -169,7 +177,7 @@ test('an order shows everything on it and how the invoice reached what was paid'
   const user = userEvent.setup()
   orders = [{
     id: 'o1', createdAt: '', invoice: null, source: 'bambu-us-invoice', orderNumber: 'us-1',
-    orderedAt: '2026-09-26', currency: 'USD', orderDiscount: 0, credit: 1.28, shipping: 0, grandTotal: 66.6, note: null,
+    orderedAt: '2026-09-26', deliveredAt: '2026-09-26', currency: 'USD', orderDiscount: 0, credit: 1.28, shipping: 0, grandTotal: 66.6, note: null,
     lines: [
       {
         key: 'bambu-lab/pla/basic/jade-white-10100', description: 'PLA Basic', sku: 'A00-W1-1.75-1000-SPLFREE',
@@ -193,4 +201,47 @@ test('an order shows everything on it and how the invoice reached what was paid'
   const input = within(card).getByLabelText('Invoice or receipt for Order us-1')
   await user.upload(input, new File(['%PDF'], 'scan.pdf', { type: 'application/pdf' }))
   await waitFor(() => assert.deepEqual(kept, [{ id: 'o1', filename: 'scan.pdf' }]))
+})
+
+test('an invoice for an order already here is saved as delivered', async () => {
+  const user = userEvent.setup()
+  draw()
+  await screen.findByText('No orders yet')
+  await user.upload(screen.getByLabelText('Bambu Lab invoices'), pdf('a.pdf'))
+  await user.click(await screen.findByRole('checkbox', { name: 'Already delivered' }))
+  await user.click(screen.getByRole('button', { name: 'Save 1 order · 10 rolls' }))
+  await screen.findByText('1 order saved.')
+  assert.equal(posted[0].deliveredAt, posted[0].orderedAt)
+  expect(screen.queryByRole('heading', { name: 'On the way' })).toBeNull()
+})
+
+test('an order on its way sits first until it is marked delivered, which can be undone', async () => {
+  const user = userEvent.setup()
+  const base = {
+    createdAt: '', invoice: null, source: 'bambu-us-invoice' as const, currency: 'USD',
+    orderDiscount: 0, credit: 0, shipping: 0, grandTotal: null, note: null,
+    lines: [{
+      key: 'bambu-lab/pla/basic/black-10101', description: 'Black', sku: null, variant: 'refill' as const,
+      gramsPerUnit: 1000, quantity: 2, unitPrice: 16, discount: 0, tax: 0,
+    }],
+  }
+  orders = [
+    { ...base, id: 'way', orderNumber: 'us-way', orderedAt: '2026-09-01', deliveredAt: null },
+    { ...base, id: 'here', orderNumber: 'us-here', orderedAt: '2026-09-20', deliveredAt: '2026-09-20' },
+  ]
+  draw()
+  await screen.findByRole('heading', { name: 'On the way' })
+  const cards = () => screen.getAllByRole('region').map(card => card.getAttribute('aria-label')!.split('Order ')[1])
+  expect(cards()).toEqual(['us-way', 'us-here'])
+
+  await user.click(screen.getByRole('button', { name: 'Mark Order us-way delivered' }))
+  await screen.findByText('Order us-way delivered: 2 rolls added to your shelf.')
+  expect(orders[0].deliveredAt).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  expect(screen.queryByRole('heading', { name: 'On the way' })).toBeNull()
+
+  const card = screen.getByRole('region', { name: /us-way$/ })
+  await user.click(within(card).getByRole('button', { name: 'Every item and total' }))
+  await user.click(within(card).getByRole('button', { name: 'Not delivered yet' }))
+  await screen.findByRole('heading', { name: 'On the way' })
+  expect(orders[0].deliveredAt).toBeNull()
 })

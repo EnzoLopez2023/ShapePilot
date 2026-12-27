@@ -89,6 +89,16 @@ describe('deciding to reorder', () => {
     assert.ok(stock.every(entry => entry.status === 'ok'))
   })
 
+  test('a low spool with more on its way is not one to reorder', () => {
+    const ams = production()
+    ams.slots[0].remainingPercent = 12
+    const cocoa = (owned: number) => stockOf(ams, owning({ [COCOA]: owned }), undefined, owning({ [COCOA]: 2 }))
+      .find(entry => entry.key === COCOA)!
+    assert.deepEqual([cocoa(1).status, cocoa(1).spares, cocoa(1).onOrder], ['ordered', 0, 2])
+    // A spare already here is the better news of the two.
+    assert.equal(cocoa(2).status, 'covered')
+  })
+
   test('a low spool with nothing behind it says reorder', () => {
     const ams = production()
     ams.slots[0].remainingPercent = 12

@@ -53,13 +53,13 @@ describe('reorder reminders', () => {
   }
   // What is owned is what was bought: replace the account's orders with one
   // for `quantity` rolls of Cocoa Brown, or none.
-  const own = async (owner: Owner, quantity: number) => {
+  const own = async (owner: Owner, quantity: number, delivered = true) => {
     for (const order of await temp.repos.filamentOrders.list(owner)) {
       await temp.repos.filamentOrders.delete(owner, order.id)
     }
     if (quantity === 0) return
     await temp.repos.filamentOrders.create(owner, {
-      source: 'manual', orderNumber: null, orderedAt: '2026-09-01', currency: 'USD',
+      source: 'manual', orderNumber: null, orderedAt: '2026-09-01', deliveredAt: delivered ? '2026-09-01' : null, currency: 'USD',
       orderDiscount: 0, credit: 0, shipping: 0, grandTotal: null, note: null,
       lines: [{
         key: COCOA, description: 'Cocoa Brown', sku: null, variant: 'spool',
@@ -120,6 +120,13 @@ describe('reorder reminders', () => {
     await own(ADMIN, 1)
     await run()
     assert.equal(sender.sent.length, 2, 'the spare used up, it is news again')
+  })
+
+  test('says nothing about a colour already ordered', async () => {
+    await own(ADMIN, 2, false)
+    await setAms([cocoaAt(12)])
+    assert.deepEqual(await run(), { checked: 1, notified: 0 })
+    assert.equal(sender.sent.length, 0)
   })
 
   test('printer silence does not clear an alert', async () => {

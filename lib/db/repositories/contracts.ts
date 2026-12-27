@@ -767,6 +767,8 @@ export interface FilamentOrderRepository {
   create(owner: Owner, order: FilamentOrderInput): Promise<FilamentOrder | null>
   /** False when there was no such order for this account. */
   delete(owner: Owner, id: string): Promise<boolean>
+  /** Set the day an order arrived, or null for not yet. Null when there was no such order. */
+  setDelivered(owner: Owner, id: string, deliveredAt: string | null): Promise<FilamentOrder | null>
   /** Name the stored file kept with an order; replaces any before it. False when no such order. */
   attachInvoice(owner: Owner, id: string, invoice: FilamentOrderInvoice & { hash: string }): Promise<boolean>
   /** Where an order's kept file is, or null when it has none (or is not this account's). */

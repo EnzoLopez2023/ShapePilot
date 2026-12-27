@@ -258,6 +258,9 @@ export default function FilamentSheet({
                         ? `${rollsLabel(rolls)} · ${formatExactGrams(ledger!.gramsAvailable)}`
                         : 'None'}
                     />
+                    {ledger && ledger.onOrder.length > 0 && (
+                      <Fact label="On the way" value={rollsLabel(ledger.onOrder.length)} />
+                    )}
                     {entry.usage && (
                       <Fact
                         label="Printed"
@@ -282,7 +285,9 @@ export default function FilamentSheet({
                   {ledger && ledger.gramsUnaccounted > 0 && (
                     <Typography variant="body2" sx={{ color: 'warning.main' }}>
                       {formatExactGrams(ledger.gramsUnaccounted)} printed with no order behind it.
-                      {' '}A roll is missing from your orders.
+                      {' '}{ledger.onOrder.length > 0
+                        ? 'If its order has arrived, mark it delivered.'
+                        : 'A roll is missing from your orders.'}
                     </Typography>
                   )}
 
@@ -346,7 +351,7 @@ export default function FilamentSheet({
                         Add a roll without an invoice
                       </Link>
                     </Stack>
-                    {!ledger || ledger.rolls.length === 0 ? (
+                    {!ledger || ledger.rolls.length + ledger.onOrder.length === 0 ? (
                       <Typography variant="body2" color="text.secondary">
                         No order of this colour is logged.
                       </Typography>
@@ -356,8 +361,9 @@ export default function FilamentSheet({
                         sx={{ listStyle: 'none', p: 0, m: 0 }}
                         divider={<Box sx={{ borderTop: '1px solid', borderColor: 'divider' }} />}
                       >
-                        {ledger.rolls.map((roll, index) => {
-                          const state = index < ledger.finished ? 'Used up'
+                        {[...ledger.rolls, ...ledger.onOrder].map((roll, index) => {
+                          const state = index >= ledger.rolls.length ? 'On the way'
+                            : index < ledger.finished ? 'Used up'
                             : index === ledger.finished && ledger.usedGrams
                               > ledger.rolls.slice(0, index).reduce((sum, r) => sum + r.grams, 0)
                               ? 'In use' : 'On the shelf'

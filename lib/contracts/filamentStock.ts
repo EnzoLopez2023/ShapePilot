@@ -26,6 +26,9 @@
 // the low spool, within estimate drift -- the low spool is that roll, and is
 // not taken off twice.
 //
+// And a colour with more on its way is not one to order again: with no spare
+// here but an undelivered order that has it, it is `ordered`, not `reorder`.
+//
 // Slots whose percentage is unreported (a third-party spool, a hand-set tray)
 // and slots that do not match a catalogue colour are carried but never warn.
 // The AMS is the only thing here that knows how full a spool is, and where it
@@ -139,6 +142,8 @@ export function amsStockOf(snapshot: ElementSnapshot | null): AmsStock | null {
 export type StockStatus =
   /** Low, and nothing behind it. */
   | 'reorder'
+  /** Low with no spare here, but more is on its way. */
+  | 'ordered'
   /** Low, but a spare is on the shelf. */
   | 'covered'
   /** Loaded and not low. */
@@ -157,6 +162,8 @@ export interface ColorStock {
    * has already used up the low one.
    */
   spares: number
+  /** Rolls bought and not yet delivered. Not among `owned`. */
+  onOrder: number
   status: StockStatus
 }
 
@@ -167,12 +174,14 @@ export interface ColorStock {
  * together: a refill is loaded onto a spool, so either can replace an empty.
  * `usageOf`, when given, is what printing says about the colour, so a spool
  * usage has already used up is not taken off a second time (see the header).
+ * `onOrderOf`, when given, is how many are bought and still on their way.
  * Reorder warnings sort first, lowest percentage first.
  */
 export function stockOf(
   ams: AmsStock | null,
   ownedOf: (key: string) => number,
   usageOf?: (key: string) => UsageShelf | undefined,
+  onOrderOf?: (key: string) => number,
 ): ColorStock[] {
   if (!ams) return []
   const byKey = new Map<string, LoadedSlot[]>()
@@ -183,7 +192,7 @@ export function stockOf(
     else byKey.set(slot.key, [slot])
   }
 
-  const rank: Record<StockStatus, number> = { reorder: 0, covered: 1, ok: 2 }
+  const rank: Record<StockStatus, number> = { reorder: 0, ordered: 1, covered: 2, ok: 3 }
   return [...byKey].map(([key, loaded]) => {
     const reported = loaded
       .map(slot => slot.remainingPercent)
@@ -195,14 +204,18 @@ export function stockOf(
       && (lowestPercent / 100) * SPOOL_GRAMS + usage.overrun
         <= Math.max(MIN_DRIFT_GRAMS, DRIFT_SHARE * usage.usedGrams)
     const spares = Math.max(0, owned - loaded.length + (retired ? 1 : 0))
+    const onOrder = onOrderOf?.(key) ?? 0
     const low = lowestPercent !== null && lowestPercent <= LOW_PERCENT
-    const status: StockStatus = !low ? 'ok' : spares === 0 ? 'reorder' : 'covered'
+    const status: StockStatus = !low ? 'ok'
+      : spares > 0 ? 'covered'
+        : onOrder > 0 ? 'ordered' : 'reorder'
     return {
       key,
       loaded: [...loaded].sort((a, b) => (a.remainingPercent ?? 101) - (b.remainingPercent ?? 101)),
       lowestPercent,
       owned,
       spares,
+      onOrder,
       status,
     }
   }).sort((a, b) => rank[a.status] - rank[b.status]

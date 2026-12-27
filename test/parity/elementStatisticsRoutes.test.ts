@@ -121,7 +121,7 @@ describe('protected EL-ement Statistics API', () => {
     // Monitoring reads the shelf; it must never write what was bought.
     const owner = { tenantId: TEST_TENANT, oid: TEST_OID }
     await server.repos.filamentOrders.create(owner, {
-      source: 'manual', orderNumber: null, orderedAt: '2026-09-01', currency: 'USD',
+      source: 'manual', orderNumber: null, orderedAt: '2026-09-01', deliveredAt: '2026-09-01', currency: 'USD',
       orderDiscount: 0, credit: 0, shipping: 0, grandTotal: null, note: null,
       lines: [{
         key: filamentsOfLine('bambu-lab/pla/basic')[0].key, description: 'A roll', sku: null,

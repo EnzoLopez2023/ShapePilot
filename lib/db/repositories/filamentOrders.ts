@@ -2,7 +2,8 @@
 //
 // An order and its lines are written in one transaction and read back as one
 // object; there is no editing an order in place -- a wrong one is deleted and
-// logged again, which is what a person correcting a receipt does anyway.
+// logged again, which is what a person correcting a receipt does anyway. The
+// one thing that changes is whether it has arrived.
 import { randomUUID } from 'node:crypto'
 import type { SqliteDatabase } from '../connection.ts'
 import type { FilamentOrderRepository, Owner } from './contracts.ts'
@@ -17,6 +18,7 @@ interface OrderRow {
   source: FilamentOrderSource
   order_number: string | null
   ordered_at: string
+  delivered_at: string | null
   currency: string
   order_discount: number
   credit: number
@@ -56,7 +58,7 @@ const rowToLine = (row: LineRow): FilamentOrderLine => ({
 
 export function createFilamentOrderRepository(db: SqliteDatabase): FilamentOrderRepository {
   const selectOrders = db.prepare<[string, string], OrderRow>(`
-    SELECT id, source, order_number, ordered_at, currency, order_discount, credit, shipping,
+    SELECT id, source, order_number, ordered_at, delivered_at, currency, order_discount, credit, shipping,
            grand_total, note, invoice_name, invoice_type, invoice_bytes, created_at
       FROM filament_orders
      WHERE owner_tenant_id = ? AND owner_oid = ?
@@ -76,13 +78,17 @@ export function createFilamentOrderRepository(db: SqliteDatabase): FilamentOrder
 
   const insertOrder = db.prepare(`
     INSERT INTO filament_orders (id, owner_tenant_id, owner_oid, source, order_number, ordered_at,
-      currency, order_discount, credit, shipping, grand_total, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      delivered_at, currency, order_discount, credit, shipping, grand_total, note)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 
   const insertLine = db.prepare(`
     INSERT INTO filament_order_lines (order_id, position, filament_key, variant, description, sku,
       grams_per_unit, quantity, unit_price, discount, tax)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+
+  const setDelivered = db.prepare(`
+    UPDATE filament_orders SET delivered_at = ?
+     WHERE owner_tenant_id = ? AND owner_oid = ? AND id = ?`)
 
   const setInvoice = db.prepare(`
     UPDATE filament_orders
@@ -123,6 +129,7 @@ export function createFilamentOrderRepository(db: SqliteDatabase): FilamentOrder
       source: row.source,
       orderNumber: row.order_number,
       orderedAt: row.ordered_at,
+      deliveredAt: row.delivered_at,
       currency: row.currency,
       orderDiscount: row.order_discount,
       credit: row.credit,
@@ -139,7 +146,7 @@ export function createFilamentOrderRepository(db: SqliteDatabase): FilamentOrder
 
   const createTx = db.transaction((owner: Owner, id: string, order: Parameters<FilamentOrderRepository['create']>[1]) => {
     insertOrder.run(id, owner.tenantId, owner.oid, order.source, order.orderNumber, order.orderedAt,
-      order.currency, order.orderDiscount, order.credit, order.shipping, order.grandTotal, order.note)
+      order.deliveredAt, order.currency, order.orderDiscount, order.credit, order.shipping, order.grandTotal, order.note)
     order.lines.forEach((line, position) => {
       insertLine.run(id, position, line.key, line.variant, line.description, line.sku,
         line.gramsPerUnit, line.quantity, line.unitPrice, line.discount, line.tax)
@@ -155,6 +162,11 @@ export function createFilamentOrderRepository(db: SqliteDatabase): FilamentOrder
       if (order.orderNumber && findByNumber.get(owner.tenantId, owner.oid, order.orderNumber)) return null
       const id = randomUUID()
       createTx(owner, id, order)
+      return listOrders(owner).find(entry => entry.id === id) ?? null
+    },
+
+    async setDelivered(owner, id, deliveredAt) {
+      if (setDelivered.run(deliveredAt, owner.tenantId, owner.oid, id).changes === 0) return null
       return listOrders(owner).find(entry => entry.id === id) ?? null
     },
 

@@ -6,12 +6,13 @@
 // rather than averaged in as free.
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Button, Dialog, DialogActions, DialogContent, DialogTitle, InputAdornment, MenuItem, Stack,
+  Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, InputAdornment, MenuItem, Stack,
   TextField, Typography,
 } from '@mui/material'
 import { filamentByKey, filamentLineById } from '../../../../lib/contracts/bambuFilaments.ts'
 import type { FilamentVariant } from '../../../../lib/contracts/bambuFilaments.ts'
 import type { FilamentOrderInput } from '../../../../lib/contracts/filamentOrders.ts'
+import { today } from '../model/shelf.ts'
 import CatalogColorField from './CatalogColorField.tsx'
 
 export interface ManualOrderDialogProps {
@@ -24,12 +25,6 @@ export interface ManualOrderDialogProps {
   onSave: (order: FilamentOrderInput) => void
 }
 
-const today = (): string => {
-  const now = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-
 export default function ManualOrderDialog({
   open, initialKey, busy, error, onClose, onSave,
 }: ManualOrderDialogProps) {
@@ -40,6 +35,7 @@ export default function ManualOrderDialog({
   const [price, setPrice] = useState('')
   const [orderedAt, setOrderedAt] = useState(today)
   const [note, setNote] = useState('')
+  const [delivered, setDelivered] = useState(true)
 
   useEffect(() => {
     if (!open) return
@@ -50,6 +46,7 @@ export default function ManualOrderDialog({
     setPrice('')
     setOrderedAt(today())
     setNote('')
+    setDelivered(true)
   }, [open, initialKey])
 
   const color = key ? filamentByKey(key) : undefined
@@ -75,6 +72,7 @@ export default function ManualOrderDialog({
       source: 'manual',
       orderNumber: null,
       orderedAt,
+      deliveredAt: delivered ? orderedAt : null,
       currency: 'USD',
       orderDiscount: 0,
       credit: 0,
@@ -164,6 +162,10 @@ export default function ManualOrderDialog({
             value={note}
             onChange={event => setNote(event.target.value)}
             slotProps={{ htmlInput: { maxLength: 500 } }}
+          />
+          <FormControlLabel
+            control={<Checkbox checked={delivered} onChange={event => setDelivered(event.target.checked)} />}
+            label={<Typography variant="body2">Already delivered</Typography>}
           />
           <Typography variant="body2" color="text.secondary">
             Leave the price empty if you do not know it: the rolls count on your shelf, and are

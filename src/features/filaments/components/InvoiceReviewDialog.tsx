@@ -90,6 +90,19 @@ export default function InvoiceReviewDialog({
                   )}
                 </Stack>
 
+                {ok && (
+                  <FormControlLabel
+                    control={(
+                      <Checkbox
+                        checked={proposal.delivered}
+                        disabled={busy}
+                        onChange={event => update(index, { ...proposal, delivered: event.target.checked })}
+                      />
+                    )}
+                    label={<Typography variant="body2">Already delivered</Typography>}
+                  />
+                )}
+
                 {proposal.error && <Alert severity="error" sx={{ mt: 1 }}>{proposal.error}</Alert>}
                 {proposal.duplicate && (
                   <Alert severity="info" sx={{ mt: 1 }}>Already logged, so it is left out.</Alert>
@@ -164,6 +177,10 @@ export default function InvoiceReviewDialog({
               </Box>
             )
           })}
+          <Typography variant="body2" color="text.secondary">
+            An order is saved as on its way, and its rolls join your shelf once you mark it
+            delivered. Tick “Already delivered” for one you have.
+          </Typography>
           <Typography variant="body2" color="text.secondary">
             Each roll is priced at what it actually cost: its price after discounts, its share of
             any store credit, order discount and shipping, and its own tax.

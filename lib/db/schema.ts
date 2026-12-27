@@ -523,6 +523,18 @@ export const FILAMENT_ORDER_STATEMENTS: readonly string[] = [
 ]
 
 /**
+ * `delivered_at` on `filament_orders`: the day an order arrived, or NULL while
+ * it is still on its way and so not on the shelf. Every order logged before
+ * this existed already counted as on the shelf, so each is marked delivered on
+ * the day it was ordered -- the only date there is for it.
+ */
+export const FILAMENT_DELIVERY_STATEMENTS: readonly string[] = [
+  `ALTER TABLE filament_orders ADD COLUMN delivered_at TEXT
+  CHECK (delivered_at IS NULL OR delivered_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')`,
+  `UPDATE filament_orders SET delivered_at = ordered_at`,
+]
+
+/**
  * `filament_usage_mappings` -- what a recorded print's filament *is*.
  *
  * A print reports a material, a preset filament ID and an AMS colour, and most

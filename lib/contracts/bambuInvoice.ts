@@ -312,6 +312,8 @@ export function parseBambuInvoice(items: readonly PdfTextItem[]): ParsedInvoice 
     source: 'bambu-us-invoice',
     orderNumber,
     orderedAt,
+    // An invoice does not say; whoever saves it does.
+    deliveredAt: null,
     currency: 'USD',
     orderDiscount: totals.orderDiscount ?? 0,
     credit: totals.credit ?? 0,

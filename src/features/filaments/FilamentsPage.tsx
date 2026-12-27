@@ -6,7 +6,9 @@
 // colour cost. Nothing here is ticked; the one thing a person says on this page
 // is that a roll ran out early.
 //
-// Each line lists what is on hand first, the most printed first, then the rest
+// Rolls ordered and not delivered are tagged, never counted as on hand.
+//
+// Each line lists what is on hand first, then what is on its way, the most printed first, then the rest
 // of the catalogue in its own order.
 //
 // Discontinued colours are hidden by default: more than half of PETG Basic is
@@ -152,7 +154,8 @@ export default function FilamentsPage() {
 
   const stock = useMemo(() => {
     if (!usage?.ams) return []
-    return stockOf(usage.ams, key => ledgers.get(key)?.rollsOnHand ?? 0, key => ledgers.get(key))
+    return stockOf(usage.ams, key => ledgers.get(key)?.rollsOnHand ?? 0, key => ledgers.get(key),
+      key => ledgers.get(key)?.onOrder.length ?? 0)
   }, [usage, ledgers])
 
   const stockByKey = useMemo(() => new Map(stock.map(entry => [entry.key, entry])), [stock])
@@ -177,10 +180,12 @@ export default function FilamentsPage() {
       || color.name.toLowerCase().includes(needle)
       || (color.code ?? '').toLowerCase().includes(needle)
     const onHand = (key: string) => ledgers.get(key)?.rollsOnHand ?? 0
+    const ordered = (key: string) => (ledgers.get(key)?.onOrder.length ?? 0) > 0
     const used = (key: string) => ledgers.get(key)?.usedGrams ?? 0
     const inStatus = (color: FilamentColor): boolean => {
       switch (status) {
         case 'owned': return onHand(color.key) > 0
+        case 'ordered': return ordered(color.key)
         case 'missing': return onHand(color.key) === 0
         case 'loaded': return stockByKey.has(color.key)
         case 'used': return Boolean(usageByKey?.get(color.key)?.grams)
@@ -189,7 +194,7 @@ export default function FilamentsPage() {
     }
     // Bought ever, not just on hand: a discontinued colour you used up is
     // still part of your history.
-    const bought = (key: string) => (ledgers.get(key)?.rolls.length ?? 0) > 0
+    const bought = (key: string) => (ledgers.get(key)?.rolls.length ?? 0) > 0 || ordered(key)
     return SECTIONS
       .filter(section => lineFilter === null || section.id === lineFilter)
       .map(section => ({
@@ -199,10 +204,11 @@ export default function FilamentsPage() {
             (!hideDiscontinued || !color.discontinued || bought(color.key))
             && matches(color)
             && inStatus(color))
-          // On hand first; among those, and among the rest, the most printed
+          // On hand first, then on the way; among those, and among the rest, the most printed
           // first; otherwise the catalogue's own order.
           .sort((a, b) =>
             Number(onHand(b.key) > 0) - Number(onHand(a.key) > 0)
+            || Number(ordered(b.key)) - Number(ordered(a.key))
             || used(b.key) - used(a.key)
             || (CATALOG_INDEX.get(a.key) ?? 0) - (CATALOG_INDEX.get(b.key) ?? 0)),
       }))
@@ -225,14 +231,16 @@ export default function FilamentsPage() {
     let colors = 0
     let rolls = 0
     let grams = 0
+    let ordered = 0
     for (const ledger of ledgers.values()) {
       if (ledger.rollsOnHand > 0) colors += 1
       rolls += ledger.rollsOnHand
       grams += ledger.gramsAvailable
+      ordered += ledger.onOrder.length
     }
     const shown = countColors(sections)
     return {
-      colors, rolls, grams,
+      colors, rolls, grams, ordered,
       hidden: ALL_COLORS - shown,
       // "Discontinued hidden" is only true when that switch is the only filter
       // on; a search, a type or a status holds back colours of every kind.
@@ -241,7 +249,7 @@ export default function FilamentsPage() {
   }, [book, ledgers, sections, search, status, lineFilter])
 
   const statuses = useMemo<StatusFilter[]>(() => [
-    'all', 'owned', 'missing',
+    'all', 'owned', 'ordered', 'missing',
     ...(usage?.ams ? ['loaded' as const] : []),
     ...(usage ? ['used' as const] : []),
   ], [usage])
@@ -291,6 +299,7 @@ export default function FilamentsPage() {
             <>
               {rollsLabel(summary.rolls)} in {summary.colors} {summary.colors === 1 ? 'colour' : 'colours'}
               {summary.grams > 0 && <> · {formatExactGrams(summary.grams)} available</>}
+              {summary.ordered > 0 && <> · {rollsLabel(summary.ordered)} on the way</>}
               {summary.hidden > 0 && (
                 summary.filtered
                   ? <> · {summary.hidden} not shown</>

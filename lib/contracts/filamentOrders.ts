@@ -5,6 +5,9 @@
 // kilogram of each colour costs are all *derived* -- from the orders, the
 // grams the printer has used, and the rolls a person has marked empty.
 //
+// An order still on its way is logged but not on the shelf: its rolls are
+// counted apart, as `onOrder`, until it is marked delivered.
+//
 // Spool or refill matters only for money: a refill is the same kilogram on no
 // reel, sold for less. So a colour's rolls are counted together, and its price
 // is the average of what each roll actually cost.
@@ -46,6 +49,11 @@ export interface FilamentOrderInput {
   orderNumber: string | null
   /** `YYYY-MM-DD`. */
   orderedAt: string
+  /**
+   * `YYYY-MM-DD` it arrived, or null while it is on its way. An order logged as
+   * already delivered carries the day it was ordered, the only date known.
+   */
+  deliveredAt: string | null
   currency: string
   /** Order-level adjustments, as positive amounts. */
   orderDiscount: number
@@ -156,9 +164,16 @@ export interface Roll {
   orderId: string
 }
 
-/** Every roll in every order, oldest first -- the order they are used up in. */
+/** False while an order is on its way: paid for, and not on the shelf. */
+export const isDelivered = (order: Pick<FilamentOrderInput, 'deliveredAt'>): boolean =>
+  order.deliveredAt !== null
+
+/**
+ * Every roll in the orders given, first to arrive first -- the order they are
+ * used up in. An order still on its way sorts by when it was placed.
+ */
 export function rollsOf(orders: readonly FilamentOrder[]): Roll[] {
-  const rolls: Roll[] = []
+  const rolls: { roll: Roll; arrived: string }[] = []
   for (const order of orders) {
     const costs = landedCosts(order)
     order.lines.forEach((line, index) => {
@@ -166,24 +181,28 @@ export function rollsOf(orders: readonly FilamentOrder[]): Roll[] {
       const each = costs[index] === null ? null : costs[index]! / line.quantity
       for (let n = 0; n < line.quantity; n++) {
         rolls.push({
-          key: line.key, variant: line.variant, grams: line.gramsPerUnit, cost: each,
-          currency: order.currency, orderedAt: order.orderedAt, orderId: order.id,
+          roll: {
+            key: line.key!, variant: line.variant!, grams: line.gramsPerUnit, cost: each,
+            currency: order.currency, orderedAt: order.orderedAt, orderId: order.id,
+          },
+          arrived: order.deliveredAt ?? order.orderedAt,
         })
       }
     })
   }
-  // Stable: rolls bought the same day keep their invoice order.
+  // Stable: rolls that arrived the same day keep their invoice order.
   return rolls
-    .map((roll, index) => ({ roll, index }))
-    .sort((a, b) => a.roll.orderedAt.localeCompare(b.roll.orderedAt) || a.index - b.index)
+    .sort((a, b) => a.arrived.localeCompare(b.arrived))
     .map(entry => entry.roll)
 }
 
 /** One colour's shelf, as the orders, the printer and the person describe it. */
 export interface ColorLedger {
   key: string
-  /** Every roll ever bought, oldest first. */
+  /** Every roll ever delivered, oldest first. */
   rolls: Roll[]
+  /** Rolls bought and still on their way. In no other figure here. */
+  onOrder: Roll[]
   purchasedGrams: number
   usedGrams: number
   /** Rolls used up: by usage, or marked so by hand, whichever is more. */
@@ -230,10 +249,15 @@ export function ledgerOf(
   usedGrams: ReadonlyMap<string, number>,
   adjustments: readonly FilamentRollAdjustment[] = [],
 ): Map<string, ColorLedger> {
-  const byKey = new Map<string, Roll[]>()
-  for (const roll of rollsOf(orders)) byKey.set(roll.key, [...(byKey.get(roll.key) ?? []), roll])
+  const byColor = (from: readonly FilamentOrder[]) => {
+    const map = new Map<string, Roll[]>()
+    for (const roll of rollsOf(from)) map.set(roll.key, [...(map.get(roll.key) ?? []), roll])
+    return map
+  }
+  const byKey = byColor(orders.filter(isDelivered))
+  const coming = byColor(orders.filter(order => !isDelivered(order)))
   const marked = new Map(adjustments.map(entry => [entry.key, entry.finished]))
-  const keys = new Set([...byKey.keys(), ...usedGrams.keys()])
+  const keys = new Set([...byKey.keys(), ...coming.keys(), ...usedGrams.keys()])
 
   const ledgers = new Map<string, ColorLedger>()
   for (const key of keys) {
@@ -262,6 +286,7 @@ export function ledgerOf(
     ledgers.set(key, {
       key,
       rolls,
+      onOrder: coming.get(key) ?? [],
       purchasedGrams,
       usedGrams: used,
       finished,
@@ -315,6 +340,7 @@ const lineOfKey = (key: string): string => key.split('/').slice(0, 3).join('/')
  * landed cost of its rolls; a colour never bought, at the average of every
  * roll bought in its line -- a fair stand-in, since a line is priced as one --
  * and otherwise not at all. Mixed currencies give no price rather than a sum.
+ * An order on its way prices nothing yet: no print has used it.
  */
 export function priceBookOf(orders: readonly FilamentOrder[]): (key: string) => KilogramPrice | null {
   const add = (map: Map<string, { cost: number; grams: number; currencies: Set<string> }>, id: string, roll: Roll) => {
@@ -326,7 +352,7 @@ export function priceBookOf(orders: readonly FilamentOrder[]): (key: string) => 
   }
   const byKey = new Map<string, { cost: number; grams: number; currencies: Set<string> }>()
   const byLine = new Map<string, { cost: number; grams: number; currencies: Set<string> }>()
-  for (const roll of rollsOf(orders)) {
+  for (const roll of rollsOf(orders.filter(isDelivered))) {
     if (roll.cost === null || roll.grams <= 0) continue
     add(byKey, roll.key, roll)
     add(byLine, lineOfKey(roll.key), roll)

@@ -39,9 +39,9 @@ const roll = (key: string, variant: 'spool' | 'refill', quantity = 1, unitPrice:
 })
 
 let nextId = 0
-const bought = (orderedAt: string, lines: FilamentOrderLine[]): FilamentOrder => ({
+const bought = (orderedAt: string, lines: FilamentOrderLine[], deliveredAt: string | null = orderedAt): FilamentOrder => ({
   id: `order-${++nextId}`, createdAt: '', invoice: null, source: 'bambu-us-invoice', orderNumber: `us-${nextId}`,
-  orderedAt, currency: 'USD', orderDiscount: 0, credit: 0, shipping: 0, grandTotal: null, note: null, lines,
+  orderedAt, deliveredAt, currency: 'USD', orderDiscount: 0, credit: 0, shipping: 0, grandTotal: null, note: null, lines,
 })
 
 const showEverything = async (user: User) =>
@@ -521,4 +521,26 @@ test('a colour says what its prints reported, and one source can be set aside', 
   await waitFor(() => expect(within(sheet).queryByRole('heading', { name: 'Printed as' })).toBeNull())
   await user.keyboard('{Escape}')
   await screen.findByText('not tracked (24 g)')
+})
+
+test('rolls on order are tagged and filtered for, never counted as on hand', async () => {
+  const user = userEvent.setup()
+  admin = true
+  amsSlots = [loadedSlot('0', '#FFFFFFFF', 12)]
+  orders = [
+    bought('2026-09-01', [roll(JADE, 'spool')]),
+    bought('2026-09-10', [roll(JADE, 'refill', 2), roll(BLACK, 'refill')], null),
+  ]
+  draw()
+  const jade = await screen.findByRole('button', { name: /^PLA Basic Jade White 10100, owned: 1 roll, .*, 2 rolls ordered/ })
+  expect(jade.getAttribute('aria-label')).not.toContain('reorder,')
+  expect(tileOf('PLA Basic Black 10101').getAttribute('aria-label')).toContain('not owned, 1 roll ordered')
+  expect(await screen.findByText(/3 rolls on the way/)).toBeTruthy()
+  // Low, with no spare here -- but not something to order again.
+  await screen.findByText(/2 on the way/)
+  expect(screen.queryByText('Reorder soon')).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: 'Status' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Ordered' }))
+  await waitFor(() => expect(tileNames().sort()).toEqual(['PLA Basic Black 10101', 'PLA Basic Jade White 10100']))
 })

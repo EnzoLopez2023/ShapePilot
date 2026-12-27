@@ -1,10 +1,14 @@
-// What was bought, which is what is on the shelf.
+// What was bought, which is what is on the shelf once it arrives.
 //
 // Two ways in. A Bambu Lab US invoice is read in the browser and shown for
 // review before anything is saved; once the order is saved, the PDF is kept
 // with it for reference. Rolls with no invoice (a shop counter, a gift) are
 // added by hand. Either way the result is an order, and the Filaments page
 // works out rolls on hand, grams left and price per kilogram from the orders.
+//
+// An invoice is logged as on its way unless the person says it is here, and
+// sits at the top of the page until it is marked delivered; only then do its
+// rolls join the shelf. The whole order arrives at once, as far as this knows.
 //
 // An order is not edited in place. A wrong one is deleted and logged again,
 // which is what correcting a receipt is.
@@ -22,21 +26,22 @@ import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded'
 import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 import UploadFileRoundedIcon from '@mui/icons-material/UploadFileRounded'
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import { filamentByKey } from '../../../lib/contracts/bambuFilaments.ts'
 import { InvoiceParseError, parseBambuInvoice } from '../../../lib/contracts/bambuInvoice.ts'
-import { landedCosts, orderSummary, rollsOf } from '../../../lib/contracts/filamentOrders.ts'
+import { isDelivered, landedCosts, orderSummary, rollsOf } from '../../../lib/contracts/filamentOrders.ts'
 import type { FilamentOrder, FilamentOrderInput } from '../../../lib/contracts/filamentOrders.ts'
 import { ErrorState, LoadingState, EmptyState } from '../../components/LoadingState.tsx'
 import { useConfirm } from '../../components/ConfirmDialogProvider.tsx'
-import { createOrder, deleteOrder, fetchInvoice, getOrders, uploadInvoice } from './service.ts'
+import { createOrder, deleteOrder, fetchInvoice, getOrders, setOrderDelivered, uploadInvoice } from './service.ts'
 import type { OrderBook } from './service.ts'
 import { pdfTextItems } from './model/pdfText.ts'
 import { colorLabel } from './model/usage.ts'
 import { formatMoney } from './model/cost.ts'
-import { formatExactGrams, rollsLabel } from './model/shelf.ts'
+import { formatExactGrams, rollsLabel, today } from './model/shelf.ts'
 import InvoiceReviewDialog from './components/InvoiceReviewDialog.tsx'
 import { saveable } from './model/invoiceProposal.ts'
 import type { InvoiceProposal } from './model/invoiceProposal.ts'
@@ -82,15 +87,26 @@ function MoneyRow({ label, value, strong }: { label: string; value: string; stro
   )
 }
 
+const orderTitle = (order: FilamentOrder): string => order.source === 'manual'
+  ? (order.note ?? 'Without an invoice')
+  : `Order ${order.orderNumber}`
+
 interface OrderCardProps {
   order: FilamentOrder
+  /** Under a section heading when the page has them, else the page's own level. */
+  heading: 'h2' | 'h3'
+  onDelivered: (delivered: boolean) => void
+  /** True while this order's delivery is being saved. */
+  delivering: boolean
   onDelete: () => void
   onOpenInvoice: () => void
   onAttach: (file: File) => void
   attaching: boolean
 }
 
-function OrderCard({ order, onDelete, onOpenInvoice, onAttach, attaching }: OrderCardProps) {
+function OrderCard({
+  order, heading, onDelivered, delivering, onDelete, onOpenInvoice, onAttach, attaching,
+}: OrderCardProps) {
   const [open, setOpen] = useState(false)
   const attachRef = useRef<HTMLInputElement>(null)
   const costs = landedCosts(order)
@@ -102,16 +118,15 @@ function OrderCard({ order, onDelete, onOpenInvoice, onAttach, attaching }: Orde
   const rolls = filament.reduce((sum, entry) => sum + entry.line.quantity, 0)
   const others = order.lines.filter(line => !line.key)
   const priced = order.lines.some(line => line.unitPrice !== null)
-  const title = order.source === 'manual'
-    ? (order.note ?? 'Without an invoice')
-    : `Order ${order.orderNumber}`
+  const title = orderTitle(order)
+  const delivered = isDelivered(order)
   const detailsId = `order-details-${order.id}`
 
   return (
     <Paper component="section" aria-label={`${formatDate(order.orderedAt)}, ${title}`} sx={{ p: { xs: 1.5, sm: 2 } }}>
       <Stack direction="row" sx={{ alignItems: 'flex-start', gap: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography variant="h3" component="h2" sx={{ overflowWrap: 'anywhere' }}>
+          <Typography variant="h3" component={heading} sx={{ overflowWrap: 'anywhere' }}>
             {formatDate(order.orderedAt)}
             {priced && (
               <Box component="span" sx={{ fontWeight: 500, color: 'text.secondary' }}> · {money(summary.paid)}</Box>
@@ -121,6 +136,8 @@ function OrderCard({ order, onDelete, onOpenInvoice, onAttach, attaching }: Orde
             {title} · {rollsLabel(rolls)}
             {priced && summary.filament > 0 && <> · {money(summary.filament)} of filament</>}
             {others.length > 0 && <> · {others.length} other {others.length === 1 ? 'item' : 'items'}</>}
+            {/* Logged as already here, its arrival is only known as the day it was ordered. */}
+            {order.deliveredAt && order.deliveredAt !== order.orderedAt && <> · delivered {formatDate(order.deliveredAt)}</>}
           </Typography>
         </Box>
         <Tooltip title="Delete this order">
@@ -159,6 +176,18 @@ function OrderCard({ order, onDelete, onOpenInvoice, onAttach, attaching }: Orde
       </Box>
 
       <Stack direction="row" sx={{ gap: 1, mt: 1.25, flexWrap: 'wrap', alignItems: 'center' }}>
+        {!delivered && (
+          <Button
+            size="small"
+            variant="contained"
+            startIcon={<CheckRoundedIcon />}
+            disabled={delivering}
+            aria-label={`Mark ${title} delivered`}
+            onClick={() => onDelivered(true)}
+          >
+            Mark delivered
+          </Button>
+        )}
         <Button
           size="small"
           color="inherit"
@@ -261,6 +290,11 @@ function OrderCard({ order, onDelete, onOpenInvoice, onAttach, attaching }: Orde
             “Paid” per item includes its share of any order discount, store credit and shipping.
             {order.invoice && <> Kept file: {order.invoice.filename}.</>}
           </Typography>
+          {delivered && (
+            <Button size="small" color="inherit" disabled={delivering} sx={{ mt: 0.5 }} onClick={() => onDelivered(false)}>
+              Not delivered yet
+            </Button>
+          )}
         </Box>
       </Collapse>
     </Paper>
@@ -280,6 +314,7 @@ export default function OrdersPage() {
   const [manualError, setManualError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [attaching, setAttaching] = useState<string | null>(null)
+  const [delivering, setDelivering] = useState<string | null>(null)
   const confirm = useConfirm()
 
   const load = useCallback(() => {
@@ -306,7 +341,7 @@ export default function OrdersPage() {
         // The same invoice twice in one pick, or one already logged.
         const duplicate = logged.has(number) || seen.has(number)
         seen.add(number)
-        next.push({ file: file.name, source: file, parsed, error: null, duplicate, include: true })
+        next.push({ file: file.name, source: file, parsed, error: null, duplicate, include: true, delivered: false })
       } catch (error) {
         next.push({
           file: file.name,
@@ -314,6 +349,7 @@ export default function OrdersPage() {
           error: error instanceof InvoiceParseError ? error.message : 'This PDF could not be read.',
           duplicate: false,
           include: false,
+          delivered: false,
         })
       }
     }
@@ -328,13 +364,18 @@ export default function OrdersPage() {
     if (!proposals) return
     setSaving(true)
     let saved = 0
+    let coming = 0
     const failed: string[] = []
     const unkept: string[] = []
     for (const proposal of proposals) {
       if (!proposal.include || !saveable(proposal)) continue
       try {
-        const order = await createOrder(toInput(proposal.parsed!.order))
+        const order = await createOrder(toInput({
+          ...proposal.parsed!.order,
+          deliveredAt: proposal.delivered ? proposal.parsed!.order.orderedAt : null,
+        }))
         saved += 1
+        if (!proposal.delivered) coming += 1
         // The order is the record; the PDF is kept beside it for reference,
         // and a failure to keep it never undoes the order.
         if (proposal.source) {
@@ -349,6 +390,7 @@ export default function OrdersPage() {
     setSaving(false)
     setProposals(null)
     setNotice(`${saved} ${saved === 1 ? 'order' : 'orders'} saved.${
+      coming ? ` Mark ${coming === 1 ? 'it' : 'them'} delivered when ${coming === 1 ? 'it arrives' : 'they arrive'}.` : ''}${
       failed.length ? ` Not saved — ${failed.join('; ')}.` : ''}${
       unkept.length ? ` The invoice file was not kept for ${unkept.join(', ')}; attach it from the order.` : ''}`)
     load()
@@ -368,10 +410,31 @@ export default function OrdersPage() {
       .finally(() => setSaving(false))
   }, [addKey, setParams, load])
 
+  const markDelivered = useCallback(async (order: FilamentOrder, delivered: boolean) => {
+    setDelivering(order.id)
+    try {
+      const stored = await setOrderDelivered(order.id, delivered ? today() : null)
+      setBook(previous => previous && {
+        ...previous,
+        orders: previous.orders.map(entry => (entry.id === stored.id ? stored : entry)),
+      })
+      const rolls = rollsLabel(rollsOf([stored]).length)
+      setNotice(delivered
+        ? `${orderTitle(order)} delivered: ${rolls} added to your shelf.`
+        : `${orderTitle(order)} is on the way again: ${rolls} taken off your shelf.`)
+    } catch (error) {
+      setNotice(messageOf(error))
+    } finally {
+      setDelivering(null)
+    }
+  }, [])
+
   const remove = useCallback(async (order: FilamentOrder) => {
     const ok = await confirm({
       title: 'Delete this order?',
-      message: 'Its rolls come off your shelf and out of your average prices. You can log it again.',
+      message: isDelivered(order)
+        ? 'Its rolls come off your shelf and out of your average prices. You can log it again.'
+        : 'Its rolls no longer show as ordered. You can log it again.',
       confirmLabel: 'Delete',
       destructive: true,
     })
@@ -423,6 +486,7 @@ export default function OrdersPage() {
       orders: book?.orders.length ?? 0,
       paid,
       rolls: rolls.length,
+      coming: rollsOf((book?.orders ?? []).filter(order => !isDelivered(order))).length,
       grams: rolls.reduce((sum, roll) => sum + roll.grams, 0),
       spent,
       perKg: grams > 0 ? (spent / grams) * 1000 : null,
@@ -431,6 +495,22 @@ export default function OrdersPage() {
   }, [book])
 
   const newestFirst = useMemo(() => [...(book?.orders ?? [])].reverse(), [book])
+  const onTheWay = newestFirst.filter(order => !isDelivered(order))
+  const arrived = newestFirst.filter(isDelivered)
+
+  const card = (order: FilamentOrder) => (
+    <OrderCard
+      key={order.id}
+      order={order}
+      heading={onTheWay.length > 0 ? 'h3' : 'h2'}
+      onDelivered={delivered => { void markDelivered(order, delivered) }}
+      delivering={delivering === order.id}
+      onDelete={() => { void remove(order) }}
+      onOpenInvoice={() => { void openInvoice(order) }}
+      onAttach={file => { void attach(order, file) }}
+      attaching={attaching === order.id}
+    />
+  )
 
   return (
     <Stack spacing={2} sx={{ p: { xs: 0, sm: 1, md: 2.5 }, maxWidth: 1120, width: '100%' }}>
@@ -453,8 +533,9 @@ export default function OrdersPage() {
               {totals.currency && totals.perKg !== null && (
                 <> for {formatMoney(totals.spent, totals.currency)}, {formatMoney(totals.perKg, totals.currency)} / kg on average</>
               )}
+              {totals.coming > 0 && <> · {rollsLabel(totals.coming)} on the way</>}
             </>
-          ) : 'Your purchase history. What you bought is what is on your shelf.'}
+          ) : 'Your purchase history. What has been delivered is what is on your shelf.'}
         </Typography>
       </Box>
 
@@ -503,16 +584,12 @@ export default function OrdersPage() {
         />
       )}
 
-      {newestFirst.map(order => (
-        <OrderCard
-          key={order.id}
-          order={order}
-          onDelete={() => { void remove(order) }}
-          onOpenInvoice={() => { void openInvoice(order) }}
-          onAttach={file => { void attach(order, file) }}
-          attaching={attaching === order.id}
-        />
-      ))}
+      {onTheWay.length > 0 && <Typography variant="h2" component="h2">On the way</Typography>}
+      {onTheWay.map(card)}
+      {onTheWay.length > 0 && arrived.length > 0 && (
+        <Typography variant="h2" component="h2">Delivered</Typography>
+      )}
+      {arrived.map(card)}
 
       <InvoiceReviewDialog
         proposals={proposals}

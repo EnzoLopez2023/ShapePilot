@@ -302,7 +302,7 @@ test('an administrator sees how many colours to reorder on the Filaments link', 
       adjustments: [],
       orders: [{
         id: 'o1', createdAt: '', invoice: null, source: 'bambu-us-invoice', orderNumber: 'n1',
-        orderedAt: '2026-09-04', currency: 'USD', orderDiscount: 0, credit: 0, shipping: 0,
+        orderedAt: '2026-09-04', deliveredAt: '2026-09-04', currency: 'USD', orderDiscount: 0, credit: 0, shipping: 0,
         grandTotal: null, note: null,
         lines: [{
           key: 'bambu-lab/pla/basic/gray-10103', description: 'Gray', sku: null, variant: 'spool',

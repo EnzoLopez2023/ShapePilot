@@ -4,9 +4,11 @@
 // only what you scan a shelf for -- the reel, how many rolls of it are on hand
 // (beside it, spools and refills counted together, because the form only
 // changes what you paid), how many grams that is, how much you have printed,
-// and whether it is in the AMS.
+// and whether it is in the AMS. Rolls ordered and not here yet are tagged apart
+// from that count, on a colour you own none of as much as on one you do.
 import { Box, ButtonBase, Typography } from '@mui/material'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
+import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined'
 import type { FilamentColor, FilamentLine, FilamentVariant } from '../../../../lib/contracts/bambuFilaments.ts'
 import type { ColorStock } from '../../../../lib/contracts/filamentStock.ts'
 import type { ColorLedger } from '../../../../lib/contracts/filamentOrders.ts'
@@ -29,6 +31,7 @@ export default function ColorTile({
 }: ColorTileProps) {
   const rolls = ledger?.rollsOnHand ?? 0
   const owned = rolls > 0
+  const onOrder = ledger?.onOrder.length ?? 0
   const used = ledger?.usedGrams ?? 0
   // Drawn as what is on the shelf: a refill when every roll on hand is one.
   const drawn: FilamentVariant = ledger && ledger.onHandByVariant.spool === 0
@@ -43,6 +46,7 @@ export default function ColorTile({
   const spoken = [
     `${line.label} ${color.name}${code}`,
     owned ? `owned: ${rollsLabel(rolls)}, ${formatExactGrams(ledger!.gramsAvailable)} available` : 'not owned',
+    onOrder > 0 && `${rollsLabel(onOrder)} ordered`,
     trays && `in ${trays}${percent !== null ? `, ${percent}%` : ''}${reorder ? ', reorder' : ''}`,
     used ? `${formatExactGrams(used)} used` : null,
     color.discontinued && 'discontinued',
@@ -171,6 +175,22 @@ export default function ColorTile({
           {color.discontinued ? <><span>{color.code}</span> · <i>discontinued</i></> : color.code}
         </Typography>
       </Box>
+
+      {onOrder > 0 && (
+        <Box
+          aria-hidden
+          sx={{
+            display: 'inline-flex', alignItems: 'center', alignSelf: 'flex-start', gap: 0.5,
+            px: 0.75, height: 20, borderRadius: '10px',
+            border: '1px solid', borderColor: 'primary.main', color: 'primary.main',
+            fontSize: '0.6875rem', fontWeight: 700, fontVariantNumeric: 'tabular-nums',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <LocalShippingOutlinedIcon sx={{ fontSize: 13 }} />
+          {onOrder} ordered
+        </Box>
+      )}
 
       {/* The Handy library bar: the reel's own colour, as long as what is left. */}
       {stock && (

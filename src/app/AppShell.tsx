@@ -133,10 +133,10 @@ function AppShellFrame() {
 
   // How many colours need reordering, for administrators -- the only accounts
   // that can see printer stock. Counted on load and again whenever you leave
-  // the Filaments page, since that is where the counts behind it change. A
+  // Filaments or its Orders page, since that is where the counts behind it change. A
   // failure is silent: a missing badge is not worth an error in the shell.
   const [reorderCount, setReorderCount] = useState(0)
-  const onFilaments = pathname === '/filaments'
+  const onFilaments = pathname === '/filaments' || pathname.startsWith('/filaments/')
   useEffect(() => {
     if (role !== 'admin' || onFilaments) return
     let cancelled = false
@@ -150,6 +150,7 @@ function AppShellFrame() {
           usage?.ams ?? null,
           key => ledgers.get(key)?.rollsOnHand ?? 0,
           key => ledgers.get(key),
+          key => ledgers.get(key)?.onOrder.length ?? 0,
         ).filter(entry => entry.status === 'reorder').length)
       })
       .catch(() => { if (!cancelled) setReorderCount(0) })

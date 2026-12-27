@@ -35,6 +35,12 @@ export const createOrder = (order: FilamentOrderInput) =>
   apiRequest<{ order: FilamentOrder }>(`${base}/orders`, { method: 'POST', body: order })
     .then(response => response.order)
 
+/** Mark an order delivered on a day (`YYYY-MM-DD`), or null for still on its way. */
+export const setOrderDelivered = (id: string, deliveredAt: string | null) =>
+  apiRequest<{ order: FilamentOrder }>(`${base}/orders/${encodeURIComponent(id)}/delivery`, {
+    method: 'PUT', body: { deliveredAt },
+  }).then(response => response.order)
+
 export const deleteOrder = (id: string) =>
   apiRequest<void>(`${base}/orders/${encodeURIComponent(id)}`, { method: 'DELETE' })
 

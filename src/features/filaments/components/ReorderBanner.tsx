@@ -3,7 +3,8 @@
 // Shown only when a loaded spool is at or under the low line with no spare of
 // that colour on the shelf. A low spool with a spare behind it is not news --
 // the row says so quietly -- and a banner that appeared for it would be a
-// banner people learn to scroll past.
+// banner people learn to scroll past. Nor is one with more already on its way:
+// the point of logging an order early is not to place it twice.
 //
 // It says when the AMS last reported. The warning is built from that reading,
 // and a reading from yesterday afternoon is still the best there is, but the
@@ -57,7 +58,7 @@ export default function ReorderBanner({ stock, receivedAt, now = new Date() }: R
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
         A spool counts as low at {LOW_PERCENT}% or under, as the AMS reads it
-        {stale ? <> (last reading {stale})</> : null}. Adding a spare to your count clears it.
+        {stale ? <> (last reading {stale})</> : null}. Logging an order with more of it clears it.
       </Typography>
     </Alert>
   )

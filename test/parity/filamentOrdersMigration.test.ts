@@ -29,3 +29,23 @@ test('019 is additive and leaves the old ticks and prices exactly as they were',
     expect(() => migrate(db, MIGRATIONS.slice(0, 18))).toThrow(MigrationError)
   } finally { db.close() }
 })
+
+// Everything logged before delivery was tracked already counted as on the
+// shelf, and must still: a null here would empty an account's shelf.
+test('024 marks every order already logged as delivered', () => {
+  const db = new Database(':memory:')
+  try {
+    db.pragma('foreign_keys = ON')
+    migrate(db, MIGRATIONS.slice(0, 23))
+    db.prepare(`INSERT INTO filament_orders (id, owner_tenant_id, owner_oid, source, ordered_at, currency)
+      VALUES ('a', 't', 'o', 'manual', '2026-09-04', 'USD')`).run()
+
+    expect(migrate(db, MIGRATIONS.slice(0, 24)).applied).toEqual(['024-filament-delivery'])
+    expect(db.prepare('SELECT delivered_at FROM filament_orders').get()).toEqual({ delivered_at: '2026-09-04' })
+    // Not again on a later start, when an order may be on its way.
+    db.prepare('UPDATE filament_orders SET delivered_at = NULL').run()
+    expect(migrate(db, MIGRATIONS.slice(0, 24)).applied).toEqual([])
+    expect(db.prepare('SELECT delivered_at FROM filament_orders').get()).toEqual({ delivered_at: null })
+    expect(() => db.prepare("UPDATE filament_orders SET delivered_at = 'soon'").run()).toThrow()
+  } finally { db.close() }
+})

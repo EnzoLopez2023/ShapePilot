@@ -10,8 +10,8 @@
 //
 // "Newly" is `filament_reorder_alerts`. A colour is recorded once it has been
 // delivered to at least one of the account's browsers, and cleared as soon as a
-// run finds it no longer needs reordering -- a spare added, a fresh spool
-// loaded -- which re-arms it for the next time it runs low. A delivery that
+// run finds it no longer needs reordering -- a spare added or
+// ordered, a fresh spool loaded -- which re-arms it for the next time it runs low. A delivery that
 // reached no browser is not recorded, so the next run tries again.
 //
 // With no AMS reading at all, a run changes nothing. "The printer said nothing"
@@ -129,7 +129,12 @@ export async function checkReorderAlerts(
 
     // Rolls on hand, derived from orders and usage exactly as the page derives them.
     const shelf = await shelfOf(repos, owner)
-    const reorder = stockOf(ams, key => shelf.get(key)?.rollsOnHand ?? 0, key => shelf.get(key))
+    const reorder = stockOf(
+      ams,
+      key => shelf.get(key)?.rollsOnHand ?? 0,
+      key => shelf.get(key),
+      key => shelf.get(key)?.onOrder.length ?? 0,
+    )
       .filter(entry => entry.status === 'reorder')
     const due = new Set(reorder.map(entry => entry.key))
     const alerted = new Set(await repos.push.alertedKeys(owner))

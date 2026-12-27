@@ -17,6 +17,7 @@ const line = (key: string | null, variant: 'spool' | 'refill' | null, quantity: 
 let id = 0
 const order = (orderedAt: string, lines: FilamentOrderLine[], extra: Partial<FilamentOrder> = {}): FilamentOrder => ({
   id: `o${++id}`, createdAt: '', invoice: null, source: 'bambu-us-invoice', orderNumber: `n${id}`, orderedAt,
+  deliveredAt: orderedAt,
   currency: 'USD', orderDiscount: 0, credit: 0, shipping: 0, grandTotal: null, note: null, lines, ...extra,
 })
 
@@ -114,4 +115,25 @@ test('the owned list is rolls on hand per colour and form', () => {
     { key: JADE, variant: 'refill', quantity: 1 },
     { key: JADE, variant: 'spool', quantity: 2 },
   ])
+})
+
+test('an order on its way is counted apart, and prices nothing until it arrives', () => {
+  const here = order('2026-09-01', [line(JADE, 'spool', 1, 20)])
+  const coming = order('2026-09-10', [line(JADE, 'refill', 2, 10), line(BLACK, 'refill', 1, 10)], { deliveredAt: null })
+  const ledgers = ledgerOf([here, coming], new Map([[JADE, 300]]))
+  const jade = ledgers.get(JADE)!
+  expect([jade.rollsOnHand, jade.gramsAvailable, jade.costPerKg, jade.onOrder.length]).toEqual([1, 700, 20, 2])
+  const black = ledgers.get(BLACK)!
+  expect([black.rollsOnHand, black.rolls.length, black.onOrder.length]).toEqual([0, 0, 1])
+  expect(ownedOf(ledgers)).toEqual([{ key: JADE, variant: 'spool', quantity: 1 }])
+  expect(priceBookOf([here, coming])(JADE)?.pricePerKg).toBe(20)
+
+  const after = ledgerOf([here, { ...coming, deliveredAt: '2026-09-15' }], new Map([[JADE, 300]])).get(JADE)!
+  expect([after.rollsOnHand, after.gramsAvailable, after.onOrder.length]).toEqual([3, 2700, 0])
+})
+
+test('rolls are used up in the order they arrived, not the order they were bought', () => {
+  const slow = order('2026-09-01', [line(JADE, 'refill', 1, 10)], { deliveredAt: '2026-09-20' })
+  const quick = order('2026-09-05', [line(JADE, 'spool', 1, 20)], { deliveredAt: '2026-09-07' })
+  expect(rollsOf([slow, quick]).map(roll => roll.variant)).toEqual(['spool', 'refill'])
 })

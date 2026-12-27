@@ -14,7 +14,7 @@ import type { Repositories } from '../../lib/db/repositories/contracts.ts'
 import { ownerOf } from '../auth/requireAuth.ts'
 import { validateFilamentUsageMappingsInput } from '../validation/filamentUsage.ts'
 import {
-  validateFilamentOrderInput, validateRollAdjustmentInput,
+  validateDeliveryInput, validateFilamentOrderInput, validateRollAdjustmentInput,
 } from '../validation/filamentOrders.ts'
 import { shelfOf } from '../filaments/shelf.ts'
 import { ownedOf } from '../../lib/contracts/filamentOrders.ts'
@@ -108,6 +108,18 @@ export function createFilamentRouter(
       }
       audit(req, 'order_deleted', 204, {})
       res.status(204).end()
+    })().catch(next)
+  })
+
+  // Arrived, or not after all. The date is the client's: the server's day is
+  // UTC, and an evening delivery would be dated tomorrow.
+  router.put('/orders/:id/delivery', (req, res, next) => {
+    void (async () => {
+      const { deliveredAt } = validateDeliveryInput(req.body)
+      const order = await repos.filamentOrders.setDelivered(ownerOf(req), String(req.params.id), deliveredAt)
+      if (!order) throw new ApiError(404, 'not_found', 'No such order.')
+      audit(req, deliveredAt === null ? 'order_undelivered' : 'order_delivered', 200, { lines: order.lines.length })
+      res.json({ order })
     })().catch(next)
   })
 

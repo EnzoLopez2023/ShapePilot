@@ -11,6 +11,8 @@ export interface InvoiceProposal {
   /** Already logged under this order number. */
   duplicate: boolean
   include: boolean
+  /** Already here, so its rolls go straight on the shelf rather than on order. */
+  delivered: boolean
 }
 
 export const unresolved = (proposal: InvoiceProposal): boolean =>

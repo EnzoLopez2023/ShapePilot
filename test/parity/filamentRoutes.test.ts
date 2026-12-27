@@ -133,6 +133,32 @@ describe('filament order routes', () => {
     assert.equal((await remove(created.body.order.id)).status, 404)
   })
 
+  const deliver = (id: string, body: unknown, token = OWNER_TOKEN) =>
+    server.fetchJson<ErrorBody & { order?: { deliveredAt: string | null } }>(`${BASE}/orders/${id}/delivery`, {
+      method: 'PUT', token, body: JSON.stringify(body),
+    })
+
+  test('an order joins the owned list only once it is delivered, and can be taken back', async () => {
+    const { id } = (await post(invoice('us-way', [line(BLACK, 'refill', 2)], { deliveredAt: null }))).body.order
+    assert.deepEqual(await owned(), [])
+
+    const done = await deliver(id, { deliveredAt: '2026-09-09' })
+    assert.equal(done.status, 200)
+    assert.equal(done.body.order?.deliveredAt, '2026-09-09')
+    assert.deepEqual(await owned(), [{ key: BLACK, variant: 'refill', quantity: 2 }])
+
+    assert.equal((await deliver(id, { deliveredAt: null })).status, 200)
+    assert.deepEqual(await owned(), [])
+
+    for (const body of [{}, { deliveredAt: 'today' }, { deliveredAt: null, extra: 1 }]) {
+      assert.equal((await deliver(id, body)).status, 400)
+    }
+    assert.equal((await deliver(id, { deliveredAt: '2026-09-09' }, OTHER_TOKEN)).status, 404)
+    assert.equal((await deliver('no-such-order', { deliveredAt: null })).status, 404)
+    assert.deepEqual(await owned(), [])
+    await clear()
+  })
+
   test('scopes orders to their owner', async () => {
     const created = await post(invoice('us-4', [line(JADE_WHITE, 'spool')]))
     assert.deepEqual(await owned(OTHER_TOKEN), [])

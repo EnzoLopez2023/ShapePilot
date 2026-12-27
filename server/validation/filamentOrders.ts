@@ -21,7 +21,7 @@ export const LIMITS = {
 } as const
 
 const ORDER_KEYS = [
-  'source', 'orderNumber', 'orderedAt', 'currency', 'orderDiscount', 'credit', 'shipping',
+  'source', 'orderNumber', 'orderedAt', 'deliveredAt', 'currency', 'orderDiscount', 'credit', 'shipping',
   'grandTotal', 'note', 'lines',
 ] as const
 const LINE_KEYS = [
@@ -66,6 +66,14 @@ const text = (value: unknown, field: string, max: number, nullable: boolean): st
     return bad(field, `${field} must be text of 1 to ${max} characters`)
   }
   return value.trim()
+}
+
+const date = (value: unknown, field: string): string => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)
+    || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+    return bad(field, `${field} must be a date, YYYY-MM-DD`)
+  }
+  return value
 }
 
 function line(raw: unknown, index: number): FilamentOrderLine {
@@ -117,11 +125,11 @@ export function validateFilamentOrderInput(body: unknown): FilamentOrderInput {
   const orderNumber = text(root.orderNumber, 'orderNumber', 80, source === 'manual')
   if (source !== 'manual' && !orderNumber) bad('orderNumber', 'an invoice must carry its order number')
 
-  const orderedAt = root.orderedAt
-  if (typeof orderedAt !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(orderedAt)
-    || Number.isNaN(Date.parse(`${orderedAt}T00:00:00Z`))) {
-    bad('orderedAt', 'orderedAt must be a date, YYYY-MM-DD')
-  }
+  const orderedAt = date(root.orderedAt, 'orderedAt')
+  // Absent is a page from before orders could be on their way, which means what
+  // it always meant: on the shelf. Only an explicit null is "not here yet".
+  const deliveredAt = root.deliveredAt === undefined ? orderedAt
+    : root.deliveredAt === null ? null : date(root.deliveredAt, 'deliveredAt')
   const currency = root.currency
   if (typeof currency !== 'string' || !/^[A-Za-z]{3}$/.test(currency)) {
     bad('currency', 'currency must be a three-letter ISO 4217 code')
@@ -137,7 +145,8 @@ export function validateFilamentOrderInput(body: unknown): FilamentOrderInput {
   return {
     source: source as FilamentOrderInput['source'],
     orderNumber,
-    orderedAt: orderedAt as string,
+    orderedAt,
+    deliveredAt,
     currency: (currency as string).toUpperCase(),
     orderDiscount: amount(root.orderDiscount, 'orderDiscount'),
     credit: amount(root.credit, 'credit'),
@@ -146,6 +155,13 @@ export function validateFilamentOrderInput(body: unknown): FilamentOrderInput {
     note: text(root.note, 'note', LIMITS.maxNote, true),
     lines: parsed,
   }
+}
+
+/** The day an order arrived, or null to say it has not after all. */
+export function validateDeliveryInput(body: unknown): { deliveredAt: string | null } {
+  const root = isPlainObject(body) ? body : bad('body', 'body must be a JSON object')
+  onlyKeys(root, ['deliveredAt'], 'body')
+  return { deliveredAt: root.deliveredAt === null ? null : date(root.deliveredAt, 'deliveredAt') }
 }
 
 export function validateRollAdjustmentInput(body: unknown): FilamentRollAdjustment {

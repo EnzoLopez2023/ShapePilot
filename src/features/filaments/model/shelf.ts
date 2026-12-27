@@ -37,6 +37,7 @@ export function stockNote(stock: ColorStock): string {
     ? `In ${trays}`
     : `${trays} · ${stock.lowestPercent}% · ≈${Math.round((stock.lowestPercent / 100) * SPOOL_GRAMS)} g`
   if (stock.status === 'reorder') return `${base} · reorder`
+  if (stock.status === 'ordered') return `${base} · low, ${stock.onOrder} on the way`
   if (stock.status === 'covered') return `${base} · spare on shelf`
   return base
 }
@@ -49,11 +50,19 @@ export const formatExactGrams = (grams: number): string => `${GRAMS.format(Math.
 /** "2 rolls": spools and refills together, because the form only changes the price. */
 export const rollsLabel = (rolls: number): string => `${rolls} ${rolls === 1 ? 'roll' : 'rolls'}`
 
-export type StatusFilter = 'all' | 'owned' | 'missing' | 'loaded' | 'used'
+/** Today where the person is, `YYYY-MM-DD`. */
+export const today = (): string => {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+export type StatusFilter = 'all' | 'owned' | 'ordered' | 'missing' | 'loaded' | 'used'
 
 export const STATUS_LABEL: Record<StatusFilter, string> = {
   all: 'Any status',
   owned: 'Owned',
+  ordered: 'Ordered',
   missing: 'Not owned',
   loaded: 'In the AMS',
   used: 'Printed with',
