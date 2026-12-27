@@ -559,3 +559,11 @@ test('a part can take a colour from the filaments you own', async () => {
   // AMS tray choice speak the same value.
   expect((colour as HTMLInputElement).value).toMatch(/Jade White/)
 })
+
+test('the chain template opens its own dialog and adds nothing to the scene', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(await screen.findByRole('button', { name: /Cuban chain colours/ }))
+  expect(await screen.findByRole('button', { name: 'Open chain 3MF' })).toBeTruthy()
+  expect(screen.getByTestId('viewport').getAttribute('data-parts')).toBe('0')
+})

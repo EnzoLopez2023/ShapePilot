@@ -7,7 +7,8 @@
 // - a hardware cutter, generated from a size table (see ../hardware.ts), which
 //   asks for its size and the thickness it cuts before it is added;
 // - a template, which lays out several ordinary parts at once from a dialog
-//   (see ../idCard.ts);
+//   (see ../idCard.ts), or, for the chain, recolours a 3MF the user opens and
+//   adds nothing to the scene (see ../chainColours.ts);
 // - a woodworking jig, sized to the panels it holds from a dialog (see
 //   ../jig.ts), a run of clamping squares (see ../clampSquare.ts), or of
 //   labelled panel stands (see ../panelStand.ts).
@@ -21,6 +22,7 @@ import BorderStyleRoundedIcon from '@mui/icons-material/BorderStyleRounded'
 import AddBoxOutlinedIcon from '@mui/icons-material/AddBoxOutlined'
 import ChangeHistoryRoundedIcon from '@mui/icons-material/ChangeHistoryRounded'
 import FilterHdrRoundedIcon from '@mui/icons-material/FilterHdrRounded'
+import LinkRoundedIcon from '@mui/icons-material/LinkRounded'
 import type { SvgIconComponent } from '@mui/icons-material'
 import type { ImportFormat } from '../../../model/document.ts'
 import type { FastenerKind } from '../hardware.ts'
@@ -67,8 +69,13 @@ export interface PanelStandEntry extends EntryBase {
   kind: 'panel-stand'
 }
 
+export interface ChainColoursEntry extends EntryBase {
+  kind: 'chain-colours'
+}
+
 export type LibraryEntry =
   FileEntry | FastenerEntry | TemplateEntry | JigEntry | ClampSquareEntry | PanelStandEntry
+  | ChainColoursEntry
 
 const FASTENER_ICONS: Record<FastenerKind, SvgIconComponent> = {
   'clearance': HardwareRoundedIcon,
@@ -123,6 +130,13 @@ export const LIBRARY: readonly LibraryGroup[] = [
         hint: 'any size, raised text and logo',
         icon: BadgeRoundedIcon,
         template: 'custom-card',
+      },
+      {
+        kind: 'chain-colours',
+        id: 'template-chain-colours',
+        label: 'Cuban chain colours',
+        hint: 'recolour your chain 3MF, 3 to 5 colours',
+        icon: LinkRoundedIcon,
       },
     ],
   },

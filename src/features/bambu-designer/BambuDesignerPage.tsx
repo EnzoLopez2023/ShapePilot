@@ -63,6 +63,7 @@ import JigDialog from './components/JigDialog.tsx'
 import ClampSquareDialog from './components/ClampSquareDialog.tsx'
 import type { ClampSquareSpec } from './clampSquare.ts'
 import PanelStandDialog from './components/PanelStandDialog.tsx'
+import ChainColoursDialog from './components/ChainColoursDialog.tsx'
 import type { PanelStandColours } from './components/PanelStandDialog.tsx'
 import type { PanelStandSpec } from './panelStand.ts'
 import {
@@ -194,6 +195,7 @@ export default function BambuDesignerPage() {
   const [lastSquares, setLastSquares] = useState<ClampSquareSpec>(DEFAULT_CLAMP_SQUARE_SPEC)
   const [standDialog, setStandDialog] = useState<{ spec: PanelStandSpec; colours: PanelStandColours } | null>(null)
   const [lastStands, setLastStands] = useState<{ spec: PanelStandSpec; colours: PanelStandColours } | null>(null)
+  const [chainDialog, setChainDialog] = useState(false)
   const [cardDialog, setCardDialog] = useState<
     { spec: CardSpec; editing: FoundCard | null } | null>(null)
   const [cardKit, setCardKit] = useState<CardKit | null>(null)
@@ -479,6 +481,7 @@ export default function BambuDesignerPage() {
     else if (entry.kind === 'jig') setJigDialog({ ...lastJig, kind: entry.jig })
     else if (entry.kind === 'clamp-square') setSquareDialog(lastSquares)
     else if (entry.kind === 'panel-stand') openPanelStands()
+    else if (entry.kind === 'chain-colours') setChainDialog(true)
     else if (entry.kind === 'template') openCardTemplate(null, entry.template === 'custom-card')
     else void addLibraryFile(entry)
   }, [addLibraryFile, lastJig, lastSquares, openCardTemplate, openPanelStands])
@@ -1181,6 +1184,10 @@ export default function BambuDesignerPage() {
         ams={ams}
         onAdd={(spec, colours) => void addPanelStands(spec, colours)}
         onClose={() => setStandDialog(null)}
+      />
+      <ChainColoursDialog
+        open={chainDialog} colors={ownedColors} trays={ams.trays}
+        onClose={() => setChainDialog(false)}
       />
       <IdCardDialog
         initial={cardDialog && { spec: cardDialog.spec, editing: Boolean(cardDialog.editing) }}
