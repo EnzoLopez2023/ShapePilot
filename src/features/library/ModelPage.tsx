@@ -30,6 +30,7 @@ import { ErrorState, LoadingState } from '../../components/LoadingState.tsx'
 import { errorMessage } from '../../services/errors.ts'
 import { BackToLibrary } from './components/BackToLibrary.tsx'
 import { LibraryThumb } from './components/LibraryThumb.tsx'
+import { ModelFilaments } from './components/ModelFilaments.tsx'
 import { useToast } from './components/useToast.tsx'
 import {
   STATUS_COLOR, STATUS_ORDER, categoryLabel, formatBytes, formatDimensions, formatDuration, formatGrams, relativeDate,
@@ -519,6 +520,8 @@ function ModelDetail({ id, stepper, onDeleted }: { id: string; stepper: ReactNod
             </Stack>
           </Paper>
 
+          {model.filaments.length > 0 && <ModelFilaments filaments={model.filaments} />}
+
           <Paper variant="outlined" sx={{ p: 1.5 }} component="dl">
             <Fact label="Print estimate">
               {model.estSeconds || model.estGrams != null
@@ -528,16 +531,6 @@ function ModelDetail({ id, stepper, onDeleted }: { id: string; stepper: ReactNod
             <Fact label="Size">{formatDimensions(model.bbox)}</Fact>
             <Fact label="Plates">{model.plateCount || '—'}</Fact>
             <Fact label="Printer">{model.printer ?? '—'}</Fact>
-            {model.filaments.length > 0 && (
-              <Fact label="Filaments">
-                <Stack direction="row" spacing={0.5} sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-                  {model.filaments.map((f, i) => (
-                    <Chip key={i} size="small" variant="outlined" label={f.type ?? '—'} title={`${f.type ?? ''} ${f.color ?? ''}`.trim()}
-                      icon={<Box component="span" sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: f.color ?? 'transparent', border: 1, borderColor: 'divider' }} />} />
-                  ))}
-                </Stack>
-              </Fact>
-            )}
             {source && (
               <Fact label="Source">
                 {model.sourceUrl

@@ -7,7 +7,9 @@ import { Box } from '@mui/material'
  * several of the darks are near-black on the dark ground, so without it those
  * swatches simply are not there. A dual-colour filament is drawn as a split.
  */
-export function Swatch({ hexes, discontinued }: { hexes: readonly string[]; discontinued?: true }) {
+export function Swatch({ hexes, discontinued, size = 18 }: {
+  hexes: readonly string[]; discontinued?: true; size?: number
+}) {
   const background = hexes.length > 1
     ? `linear-gradient(135deg, ${hexes[0]} 0 50%, ${hexes[1]} 50% 100%)`
     : hexes[0]
@@ -15,8 +17,8 @@ export function Swatch({ hexes, discontinued }: { hexes: readonly string[]; disc
     <Box
       aria-hidden
       sx={{
-        width: 18,
-        height: 18,
+        width: size,
+        height: size,
         flexShrink: 0,
         borderRadius: '50%',
         background,
