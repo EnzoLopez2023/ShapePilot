@@ -23,9 +23,16 @@ import BuildCircleRoundedIcon from '@mui/icons-material/BuildCircleRounded'
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded'
 import AdminPanelSettingsRoundedIcon from '@mui/icons-material/AdminPanelSettingsRounded'
 import CollectionsBookmarkRoundedIcon from '@mui/icons-material/CollectionsBookmarkRounded'
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import { EASE_IOS, glassFor, SHADOW } from '../theme/theme.ts'
 import { PageBackdrop } from '../components/PageBackdrop.tsx'
 import { AppMenuBar, AppMenuProvider } from '../components/menu/AppMenu.tsx'
+import DemoBanner from '../demo/DemoBanner.tsx'
+import DemoNotice from '../demo/DemoNotice.tsx'
+import { exitDemo, isDemoMode } from '../demo/demoMode.ts'
+import { demoLockedSection } from '../demo/sections.ts'
+import { TourProvider } from '../tour/Tour.tsx'
+import { FirstVisitOffer, HelpMenu } from '../tour/TourLaunchers.tsx'
 import { getSettings } from '../features/settings/preferences.ts'
 import type { AccountProfile } from '../features/settings/preferences.ts'
 import { AUTH_ENABLED } from '../auth/msal.ts'
@@ -43,6 +50,8 @@ interface NavItem {
   adminOnly?: boolean
   /** A count to show on the row, e.g. colours to reorder. Hidden at zero. */
   badge?: number
+  /** Shown but not open here: the demo leaves this section out. */
+  locked?: boolean
 }
 
 const NAV: NavItem[] = [
@@ -98,7 +107,9 @@ const readCollapsed = (): boolean => {
 export function AppShell() {
   return (
     <AppMenuProvider>
-      <AppShellFrame />
+      <TourProvider>
+        <AppShellFrame />
+      </TourProvider>
     </AppMenuProvider>
   )
 }
@@ -118,6 +129,7 @@ function AppShellFrame() {
   })
   const [profile, setProfile] = useState<AccountProfile | null>(null)
   const role = profile?.role ?? null
+  const [demo] = useState(isDemoMode)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(readCollapsed)
 
@@ -132,13 +144,13 @@ function AppShellFrame() {
   }, [])
 
   // How many colours need reordering, for administrators -- the only accounts
-  // that can see printer stock. Counted on load and again whenever you leave
+  // that can see printer stock, bar the demo with its invented one. Counted on load and again whenever you leave
   // Filaments or its Orders page, since that is where the counts behind it change. A
   // failure is silent: a missing badge is not worth an error in the shell.
   const [reorderCount, setReorderCount] = useState(0)
   const onFilaments = pathname === '/filaments' || pathname.startsWith('/filaments/')
   useEffect(() => {
-    if (role !== 'admin' || onFilaments) return
+    if ((role !== 'admin' && !demo) || onFilaments) return
     let cancelled = false
     void Promise.all([getOrders(), getFilamentUsage()])
       .then(([book, usage]) => {
@@ -155,7 +167,7 @@ function AppShellFrame() {
       })
       .catch(() => { if (!cancelled) setReorderCount(0) })
     return () => { cancelled = true }
-  }, [role, onFilaments])
+  }, [role, demo, onFilaments])
 
   // A permanent sidebar and a temporary drawer are never mounted at once, so
   // there is exactly one `navigation` landmark named "Sections" on the page.
@@ -174,7 +186,9 @@ function AppShellFrame() {
   const items = NAV
     .filter(item => !item.adminOnly || role === 'admin')
     .map(item => (item.to === '/filaments' ? { ...item, badge: reorderCount } : item))
+    .map(item => (demo && demoLockedSection(item.to) ? { ...item, locked: true } : item))
   const signOut = () => {
+    if (demo) { exitDemo(); return }
     // Redirect, matching how signing in works: ending the session only in this
     // browser would leave the next sign-in silently reusing the same account.
     void instance.logoutRedirect({ account: instance.getActiveAccount() })
@@ -282,6 +296,7 @@ function AppShellFrame() {
           >
             <IconButton
               aria-label="Open navigation"
+              data-tour="nav-open"
               onClick={() => setDrawerOpen(true)}
               sx={{ borderRadius: '14px' }}
             >
@@ -289,13 +304,15 @@ function AppShellFrame() {
             </IconButton>
             <Typography
               component="span"
-              sx={{ fontWeight: 650, letterSpacing: '-0.01em', fontSize: '0.9375rem' }}
+              sx={{ fontWeight: 650, letterSpacing: '-0.01em', fontSize: '0.9375rem', flex: 1 }}
             >
               ShapePilot
             </Typography>
+            <HelpMenu compact />
           </Box>
         )}
 
+        {demo && <DemoBanner />}
         <AppMenuBar />
 
         <Box
@@ -337,6 +354,8 @@ function AppShellFrame() {
           </Box>
         </Box>
       </Box>
+      {demo && <DemoNotice />}
+      {demo && <FirstVisitOffer />}
     </Box>
   )
 }
@@ -359,6 +378,7 @@ function SidebarBody({
   const theme = useTheme()
   const glass = glassFor(theme)
   const stamp = useBuildStamp()
+  const [demo] = useState(isDemoMode)
 
   return (
     <Stack sx={{ height: '100%', px: collapsed ? 1 : 1.5, py: 2, gap: 2 }}>
@@ -400,7 +420,7 @@ function SidebarBody({
         )}
       </Box>
 
-      <Stack component="nav" aria-label="Sections" sx={{ gap: 0.5 }}>
+      <Stack component="nav" aria-label="Sections" data-tour="nav" sx={{ gap: 0.5 }}>
         {items.map(item => {
           const Icon = item.icon
           const row = (
@@ -410,6 +430,7 @@ function SidebarBody({
               to={item.to}
               end={item.end}
               onClick={onNavigate}
+              data-tour={item.locked ? 'nav-locked' : undefined}
               sx={{
                 display: 'flex',
                 alignItems: 'center',
@@ -432,6 +453,7 @@ function SidebarBody({
                   color: 'text.primary',
                   fontWeight: 600,
                 },
+                ...(item.locked && { '& > :not(:last-child)': { opacity: 0.62 } }),
               }}
             >
               <Badge
@@ -457,12 +479,16 @@ function SidebarBody({
                     {`, ${item.badge} to reorder`}
                   </Box>
                 ) : null}
+                {item.locked && <Box component="span" sx={visuallyHidden}>, not in the demo</Box>}
               </Box>
+              {item.locked && !collapsed && (
+                <LockOutlinedIcon aria-hidden sx={{ ml: 'auto', '&&': { fontSize: '1rem' } }} />
+              )}
             </Box>
           )
 
           return collapsed ? (
-            <Tooltip key={item.to} title={item.label} placement="right">
+            <Tooltip key={item.to} title={item.locked ? `${item.label} · not in the demo` : item.label} placement="right">
               {row}
             </Tooltip>
           ) : row
@@ -470,6 +496,8 @@ function SidebarBody({
       </Stack>
 
       <Box sx={{ flex: 1, minHeight: 0 }} />
+
+      <HelpMenu collapsed={collapsed} onPick={onNavigate} />
 
       {/* Who is signed in, and the way out. Above the build stamp because it
           is about the person rather than the deployment, and one hairline
@@ -512,15 +540,15 @@ function SidebarBody({
               </Box>
             )}
             {!collapsed && (
-              <Tooltip title={AUTH_ENABLED
+              <Tooltip title={demo ? 'Exit demo' : AUTH_ENABLED
                 ? 'End this session'
                 : 'No session to end: this build runs with the development bypass'}
               >
                 <span>
                   <IconButton
                     size="small"
-                    aria-label="Sign out"
-                    disabled={!AUTH_ENABLED}
+                    aria-label={demo ? 'Exit demo' : 'Sign out'}
+                    disabled={!AUTH_ENABLED && !demo}
                     onClick={onSignOut}
                     sx={{ borderRadius: '14px' }}
                   >
@@ -531,12 +559,12 @@ function SidebarBody({
             )}
           </Stack>
           {collapsed && (
-            <Tooltip title="Sign out" placement="right">
+            <Tooltip title={demo ? 'Exit demo' : 'Sign out'} placement="right">
               <span>
                 <IconButton
                   size="small"
-                  aria-label="Sign out"
-                  disabled={!AUTH_ENABLED}
+                  aria-label={demo ? 'Exit demo' : 'Sign out'}
+                  disabled={!AUTH_ENABLED && !demo}
                   onClick={onSignOut}
                   sx={{ borderRadius: '14px', display: 'flex', mx: 'auto', mt: 0.5 }}
                 >

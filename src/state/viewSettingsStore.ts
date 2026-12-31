@@ -16,6 +16,8 @@
 // of this app, or by hand -- which is why `read` rebuilds against a baseline
 // rather than casting. A snap of `null` would silently stop a canvas snapping.
 
+import { deviceStore } from './browserStorage.ts'
+
 export interface ViewSettingsStore<T> {
   /** What was last used on this design, falling back to `baseline` per field. */
   load(designId: string, baseline: T): T
@@ -54,7 +56,7 @@ export function createViewSettingsStore<T>(
 
   const readRecord = (): Record_ => {
     try {
-      const raw: unknown = JSON.parse(localStorage.getItem(key) ?? '{}')
+      const raw: unknown = JSON.parse(deviceStore().getItem(key) ?? '{}')
       return (typeof raw === 'object' && raw !== null ? raw : {}) as Record_
     } catch {
       // Private mode, a quota refusal, or something else's key. Not
@@ -79,7 +81,7 @@ export function createViewSettingsStore<T>(
           for (const id of ordered.slice(0, ids.length - remembered)) delete record[id]
         }
 
-        localStorage.setItem(key, JSON.stringify(record))
+        deviceStore().setItem(key, JSON.stringify(record))
       } catch { /* private mode, quota; forgetting is an acceptable outcome */ }
     },
 
@@ -88,7 +90,7 @@ export function createViewSettingsStore<T>(
         const record = readRecord()
         if (!(designId in record)) return
         delete record[designId]
-        localStorage.setItem(key, JSON.stringify(record))
+        deviceStore().setItem(key, JSON.stringify(record))
       } catch { /* as above */ }
     },
   }

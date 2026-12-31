@@ -767,7 +767,7 @@ export default function GridfinityPage() {
           gridTemplateRows: { xs: 'auto 420px auto', lg: '1fr' },
         }}
       >
-        <Paper variant="outlined" sx={{ borderRadius: 0, borderTop: 0, borderLeft: 0, minHeight: 0 }}>
+        <Paper data-tour="gridfinity-options" variant="outlined" sx={{ borderRadius: 0, borderTop: 0, borderLeft: 0, minHeight: 0 }}>
           {isBin ? (
             <BinPanel
               name={design.name} bin={design.bin} lists={lists}
@@ -783,7 +783,7 @@ export default function GridfinityPage() {
           )}
         </Paper>
 
-        <Box sx={{ position: 'relative', minHeight: 0 }}>
+        <Box data-tour="gridfinity-canvas" sx={{ position: 'relative', minHeight: 0 }}>
           {canvas}
           <Typography
             variant="body2" color="text.secondary"
@@ -794,6 +794,7 @@ export default function GridfinityPage() {
         </Box>
 
         <Paper
+          data-tour="gridfinity-side"
           variant="outlined"
           sx={{ borderRadius: 0, borderTop: 0, borderRight: 0, minHeight: 0, overflowY: 'auto', p: 2 }}
         >

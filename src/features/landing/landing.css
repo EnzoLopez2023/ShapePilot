@@ -312,6 +312,21 @@
 }
 .sp-hero__copy { display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
 .sp-hero__ctas { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.sp-hero__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.6em 0.2em;
+  white-space: nowrap;
+  color: var(--sp-ink);
+  font-size: 0.92rem;
+  font-weight: 550;
+  text-decoration: underline;
+  text-decoration-color: var(--sp-hairline);
+  text-underline-offset: 0.3em;
+}
+.sp-hero__more svg { width: 1em; height: 1em; flex: none; }
+.sp-hero__more:hover { text-decoration-color: var(--sp-accent); }
 .sp-hero__stage { position: relative; }
 
 /* static spec rule — a title-block dimension callout, never animated */
@@ -602,6 +617,7 @@
   align-items: center;
   gap: 20px;
 }
+.sp-close__ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .sp-close .sp-lede { max-width: 40ch; text-align: center; }
 
 .sp-footer {

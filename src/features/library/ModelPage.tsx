@@ -37,6 +37,7 @@ import {
   sourceLabel,
 } from './model/format.ts'
 import { filtersQuery, readFilters } from './model/filters.ts'
+import { isDemoMode } from '../../demo/demoMode.ts'
 import { HELPER_DELETE_VERSION, libraryHelper, useLibraryHelper } from './model/helper.ts'
 import {
   createCollection, deleteModel, deletePrint, getModel, listCollections, listModelIds, logPrint, setMembership, updateModel,
@@ -425,7 +426,9 @@ function ModelDetail({ id, stepper, onDeleted }: { id: string; stepper: ReactNod
               </Tooltip>
               {!helper.available && !helper.checking && (
                 <Typography variant="body2" color="text.secondary">
-                  File actions work on the Mac that holds your library, while <code>npm run library -- serve</code> is running.
+                  {isDemoMode()
+                    ? 'File actions work on the Mac that holds the library. The demo has no files behind it.'
+                    : <>File actions work on the Mac that holds your library, while <code>npm run library -- serve</code> is running.</>}
                 </Typography>
               )}
             </Stack>

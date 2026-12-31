@@ -245,7 +245,7 @@ export default function LibraryPage() {
         <Button component={Link} to="/library/manage" size="small" startIcon={<SettingsRoundedIcon />}>Manage</Button>
       </Stack>
 
-      <Paper variant="outlined" sx={{ p: 1.5 }}>
+      <Paper data-tour="library-filters" variant="outlined" sx={{ p: 1.5 }}>
         <Stack spacing={1.5}>
           <TextField
             size="small" fullWidth value={filters.search}
@@ -312,7 +312,7 @@ export default function LibraryPage() {
         />
       ) : (
         <>
-          <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
+          <Box data-tour="library-models" sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
             {models.map(model => <ModelCard key={model.id} model={model} onChange={change => void changeModel(model, change)} />)}
           </Box>
           {models.length < total && (

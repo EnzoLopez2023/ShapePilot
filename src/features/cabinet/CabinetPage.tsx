@@ -36,6 +36,7 @@ import { BENCHPILOT_REACH, fitsReach } from '../../model/benchpilot.ts'
 import { forReach } from '../../export/passThrough.ts'
 import type { BenchPilotFeed, BenchPilotMount } from '../../model/benchpilot.ts'
 import type { CabinetParams } from './model/cabinet.ts'
+import { isDemoMode } from '../../demo/demoMode.ts'
 import BuildGuideDialog from './components/BuildGuideDialog.tsx'
 import { guideHtml } from './export/guideHtml.ts'
 import { roughCutList } from './model/guide.ts'
@@ -131,7 +132,9 @@ export default function CabinetPage() {
     setDialog(null)
     saveCabinet(name, next)
       .then(() => setSaved(`Saved “${name}”.`))
-      .catch(() => setSaved('Could not save: the server is unreachable.'))
+      .catch(() => setSaved(isDemoMode()
+        ? 'Not saved: the demo is read-only.'
+        : 'Could not save: the server is unreachable.'))
   }
 
   // With the cut area shown, a panel longer than it is exported split for pass-through.
@@ -314,7 +317,7 @@ export default function CabinetPage() {
         </Stack>
       </Paper>
 
-      <Paper sx={{ ...panel }}>
+      <Paper data-tour="cabinet-canvas" sx={{ ...panel }}>
         {view === '3d' && partView ? (
           <Box sx={{ position: 'relative', flex: 1, minHeight: 360 }}>
             <Suspense fallback={<LoadingState label="Loading the 3D view…" />}>
@@ -357,7 +360,7 @@ export default function CabinetPage() {
         )}
       </Paper>
 
-      <Paper sx={{ ...panel, order: { xs: -1, md: 0 } }}>
+      <Paper data-tour="cabinet-options" sx={{ ...panel, order: { xs: -1, md: 0 } }}>
         <Stack spacing={1.5} sx={{ p: 1.5, overflowY: 'auto', minHeight: 0 }}>
           <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <Typography variant="h3" component="h2">Case</Typography>

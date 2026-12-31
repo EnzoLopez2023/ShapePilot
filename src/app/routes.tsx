@@ -1,10 +1,13 @@
 import { lazy, Suspense } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { Box, Button, Stack, Typography } from '@mui/material'
 import { Link } from 'react-router-dom'
 import { AppShell } from './AppShell.tsx'
 import { AuditProvider } from '../audit/AuditProvider.tsx'
 import { LoadingState } from '../components/LoadingState.tsx'
+import DemoLockedPage from '../demo/DemoLockedPage.tsx'
+import { isDemoMode } from '../demo/demoMode.ts'
+import { demoLockedSection } from '../demo/sections.ts'
 
 // Real URL routing with lazy feature boundaries. There is no global conditional
 // view switch: each section is its own route and its own chunk.
@@ -43,6 +46,16 @@ function NotFound() {
       </Button>
     </Stack>
   )
+}
+
+/**
+ * The sections the demo leaves out keep their addresses, but open a page saying
+ * so. Decided here, above the pages, so a locked designer is never downloaded.
+ */
+function OpenInDemo() {
+  const { pathname } = useLocation()
+  const locked = isDemoMode() ? demoLockedSection(pathname) : null
+  return locked ? <DemoLockedPage section={locked} /> : <Outlet />
 }
 
 export function AppRoutes() {
@@ -170,36 +183,46 @@ export function AppRoutes() {
               </Suspense>
             }
           />
-          <Route
-            path="/shaper-designer"
-            element={
-              <Box sx={{ flex: 1, minHeight: 0 }}>
-                <Suspense fallback={<LoadingState label="Loading the Shaper designer…" />}>
-                  <ShaperDesignerPage />
+          <Route element={<OpenInDemo />}>
+            <Route
+              path="/shaper-designer"
+              element={
+                <Box sx={{ flex: 1, minHeight: 0 }}>
+                  <Suspense fallback={<LoadingState label="Loading the Shaper designer…" />}>
+                    <ShaperDesignerPage />
+                  </Suspense>
+                </Box>
+              }
+            />
+            <Route
+              path="/bambu-designer"
+              element={
+                <Box sx={{ flex: 1, minHeight: 0 }}>
+                  <Suspense fallback={<LoadingState label="Loading the Bambu designer…" />}>
+                    <BambuDesignerPage />
+                  </Suspense>
+                </Box>
+              }
+            />
+            <Route
+              path="/playground"
+              element={
+                <Box sx={{ flex: 1, minHeight: 0 }}>
+                  <Suspense fallback={<LoadingState label="Loading the playground…" />}>
+                    <PlaygroundPage />
+                  </Suspense>
+                </Box>
+              }
+            />
+            <Route
+              path="/admin/*"
+              element={
+                <Suspense fallback={<LoadingState label="Loading admin…" />}>
+                  <AdminPage />
                 </Suspense>
-              </Box>
-            }
-          />
-          <Route
-            path="/bambu-designer"
-            element={
-              <Box sx={{ flex: 1, minHeight: 0 }}>
-                <Suspense fallback={<LoadingState label="Loading the Bambu designer…" />}>
-                  <BambuDesignerPage />
-                </Suspense>
-              </Box>
-            }
-          />
-          <Route
-            path="/playground"
-            element={
-              <Box sx={{ flex: 1, minHeight: 0 }}>
-                <Suspense fallback={<LoadingState label="Loading the playground…" />}>
-                  <PlaygroundPage />
-                </Suspense>
-              </Box>
-            }
-          />
+              }
+            />
+          </Route>
           <Route
             path="/filaments"
             element={
@@ -279,14 +302,6 @@ export function AppRoutes() {
             element={
               <Suspense fallback={<LoadingState label="Loading settings…" />}>
                 <SettingsPage />
-              </Suspense>
-            }
-          />
-          <Route
-            path="/admin/*"
-            element={
-              <Suspense fallback={<LoadingState label="Loading admin…" />}>
-                <AdminPage />
               </Suspense>
             }
           />

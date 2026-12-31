@@ -2,6 +2,7 @@
 // built-in special shape (ISO Enter), and the user's "Common" shortlist. Custom
 // (backend-stored) items are fetched separately in PocketPalette and merged in
 // by the caller.
+import { deviceStore } from '../../../state/browserStorage.ts'
 import { KEY_SIZES, LIBRARY_UNITS } from './presets.ts'
 import type { LibraryPocket } from '../service.ts'
 import type { FabricationSettings, Pocket } from './types.ts'
@@ -77,7 +78,7 @@ const DEFAULT_COMMON_KEYS = COMMON_ITEMS.map(i => i.key)
 
 export function loadCommonKeys(): Set<string> {
   try {
-    const raw = localStorage.getItem(COMMON_KEY)
+    const raw = deviceStore().getItem(COMMON_KEY)
     if (!raw) return new Set(DEFAULT_COMMON_KEYS)
     const arr = JSON.parse(raw)
     return Array.isArray(arr) ? new Set(arr) : new Set(DEFAULT_COMMON_KEYS)
@@ -87,7 +88,7 @@ export function loadCommonKeys(): Set<string> {
 }
 
 export function saveCommonKeys(keys: Set<string>): void {
-  try { localStorage.setItem(COMMON_KEY, JSON.stringify([...keys])) } catch { /* private mode etc. */ }
+  try { deviceStore().setItem(COMMON_KEY, JSON.stringify([...keys])) } catch { /* private mode etc. */ }
 }
 
 /** The Partial<Pocket> patch to pass as addPocket's `extra` for this item. */

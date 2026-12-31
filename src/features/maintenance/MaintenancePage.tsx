@@ -160,7 +160,7 @@ export default function MaintenancePage() {
 
       {profile && (
         <>
-          <Paper variant="outlined" sx={{ borderRadius: '14px', p: { xs: 1.5, sm: 2 } }}>
+          <Paper data-tour="maintenance-due" variant="outlined" sx={{ borderRadius: '14px', p: { xs: 1.5, sm: 2 } }}>
             <Typography component="h2" sx={{ fontWeight: 650, fontSize: '1rem', mb: 1 }}>
               {attention.length === 0
                 ? 'Nothing is due'
@@ -201,7 +201,7 @@ export default function MaintenancePage() {
             )}
           </Paper>
 
-          <Paper variant="outlined" sx={{ borderRadius: '14px', p: { xs: 1.5, sm: 2 } }}>
+          <Paper data-tour="maintenance-calendar" variant="outlined" sx={{ borderRadius: '14px', p: { xs: 1.5, sm: 2 } }}>
             <Stack
               direction="row"
               sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1.5, gap: 1 }}
@@ -288,7 +288,7 @@ export default function MaintenancePage() {
             const inGroup = schedule.filter(standing => standing.task.group === group)
             if (inGroup.length === 0) return null
             return (
-              <Box key={group}>
+              <Box key={group} data-tour="maintenance-jobs">
                 <Typography
                   component="h2"
                   sx={{ fontWeight: 650, fontSize: '0.8125rem', mb: 1, color: 'text.secondary',

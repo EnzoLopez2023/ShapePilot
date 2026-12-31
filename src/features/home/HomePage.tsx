@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link as RouterLink } from 'react-router-dom'
 import { Box, Button, Paper, Stack, Typography, useTheme } from '@mui/material'
 import ArrowIcon from '@mui/icons-material/ArrowForwardRounded'
+import LockOutlinedIcon from '@mui/icons-material/LockOutlined'
 import * as projectsApi from '../keycap-projects/service.ts'
 import * as traysApi from '../keycap-tray/service.ts'
 import * as switchTraysApi from '../switch-tray/service.ts'
@@ -27,6 +28,9 @@ import {
   BambuArtwork, KeycapArtwork, PlaygroundArtwork, ShaperArtwork, SwitchArtwork,
   ToolArtwork,
 } from './components/PathArtwork.tsx'
+import DemoHighlights from '../../demo/DemoHighlights.tsx'
+import { isDemoMode } from '../../demo/demoMode.ts'
+import { demoLockedSection } from '../../demo/sections.ts'
 import './home.css'
 
 interface Path {
@@ -80,6 +84,7 @@ const PATHS: Path[] = [
 
 export default function HomePage() {
   const theme = useTheme()
+  const demo = isDemoMode()
   const [workshop, setWorkshop] = useState<Workshop | null>(null)
   const [heroTray, setHeroTray] = useState<TrayDesign | null>(null)
   const [loading, setLoading] = useState(true)
@@ -134,14 +139,18 @@ export default function HomePage() {
     >
       <Box component="section" className="sp-rise" sx={{ animationDelay: '0ms' }}>
         <Typography variant="h1" component="h1" sx={{ mb: 0.5 }}>
-          {empty ? 'Nothing on the bench yet' : 'Back at the bench'}
+          {demo ? 'Welcome to the bench' : empty ? 'Nothing on the bench yet' : 'Back at the bench'}
         </Typography>
         <Typography color="text.secondary">
-          {empty
-            ? 'Pick a machine and make the first thing.'
-            : 'Pick up where you left off, or start something new.'}
+          {demo
+            ? 'A sample workshop to look around in. Open anything, change anything; nothing is saved.'
+            : empty
+              ? 'Pick a machine and make the first thing.'
+              : 'Pick up where you left off, or start something new.'}
         </Typography>
       </Box>
+
+      {demo && <DemoHighlights />}
 
       {latest && (
         <Paper
@@ -274,6 +283,7 @@ export default function HomePage() {
         >
           {PATHS.map((path, index) => {
             const Artwork = path.artwork
+            const locked = demo && demoLockedSection(path.to) !== null
             return (
               <Paper
                 key={path.to}
@@ -312,11 +322,17 @@ export default function HomePage() {
                     p: 1.25,
                   }}
                 >
-                  <Artwork />
+                  <Box sx={{ height: '100%', opacity: locked ? 0.45 : 1 }}><Artwork /></Box>
                 </Box>
                 <Box>
                   <Typography variant="h2" component="h2">{path.name}</Typography>
                   <Typography variant="body2" color="text.secondary">{path.makes}</Typography>
+                  {locked && (
+                    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mt: 0.75, color: 'text.secondary' }}>
+                      <LockOutlinedIcon aria-hidden sx={{ fontSize: '1rem' }} />
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>Not in the demo</Typography>
+                    </Stack>
+                  )}
                 </Box>
               </Paper>
             )

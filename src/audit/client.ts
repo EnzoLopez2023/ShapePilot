@@ -1,3 +1,4 @@
+import { isDemoMode } from '../demo/demoMode.ts'
 import { apiRequest } from '../services/http.ts'
 
 export interface ClientAuditEvent {
@@ -14,5 +15,7 @@ export interface ClientAuditEvent {
  * rather than surfaced — audit must never interrupt the operator.
  */
 export const recordAuditEvent = (event: ClientAuditEvent): void => {
+  // The demo has no account to audit, and sends nothing.
+  if (isDemoMode()) return
   void apiRequest('/audit/events', { method: 'POST', body: event }).catch(() => {})
 }

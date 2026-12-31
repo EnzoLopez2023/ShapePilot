@@ -55,6 +55,21 @@ when `NODE_ENV=production`.
 To run against real Entra, drop `SHAPEPILOT_DEV_AUTH` and `VITE_AUTH_MODE` and
 set the `VITE_*` values in `.env.example`.
 
+## Demo mode and tours
+
+**Browse read-only demo** on the signed-out page opens the whole app on invented
+data, with no account. It covers Gridfinity, Tray cabinet, Library, Filaments and
+Maintenance; the Shaper designer, Bambu designer and AI playground keep their
+links but open a page saying they need an account.
+
+The demo never reaches the API. `src/services/http.ts` hands every request to
+`src/demo/`, which answers reads from `src/demo/samples/` and refuses writes, and
+the owner's library helper and saved view settings are left alone. A new page
+that should work in the demo needs its `GET` paths added to `src/demo/backend.ts`.
+
+The guided tours are data, in `src/tour/tours.ts`. They point at parts of a page
+by `data-tour` marks or existing labels, so keep those when moving things about.
+
 ## Scripts
 
 | Command | What it does |

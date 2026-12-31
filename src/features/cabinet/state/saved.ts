@@ -4,6 +4,7 @@
 // there is no design id. The name is the identity (saving over it replaces it)
 // and doubles as the label that prefixes every exported file.
 import { apiRequest } from '../../../services/http.ts'
+import { deviceStore } from '../../../state/browserStorage.ts'
 import { readCabinetSettings } from './params.ts'
 import type { CabinetSettings } from './params.ts'
 
@@ -33,7 +34,7 @@ const put = (name: string, settings: CabinetSettings) =>
 /** Browser-only cabinets from before the server held them, or none. */
 function legacyCabinets(): Record<string, unknown> {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(LEGACY_KEY) ?? '{}')
+    const raw: unknown = JSON.parse(deviceStore().getItem(LEGACY_KEY) ?? '{}')
     return typeof raw === 'object' && raw !== null ? raw as Record<string, unknown> : {}
   } catch {
     return {}
@@ -48,7 +49,7 @@ async function adoptLegacy(baseline: CabinetSettings, onServer: Set<string>): Pr
       // A cabinet already saved under that name on the server is the newer one.
       if (!onServer.has(name)) await put(name, { ...readCabinetSettings(raw, baseline), label: name })
     }
-    localStorage.removeItem(LEGACY_KEY)
+    deviceStore().removeItem(LEGACY_KEY)
     return true
   } catch {
     return false

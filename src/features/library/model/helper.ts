@@ -3,6 +3,7 @@
 // from that Mac; everywhere else the file actions are disabled and the Library
 // stays a read/write catalogue backed by this server.
 import { useCallback, useEffect, useState } from 'react'
+import { blockedInDemo, isDemoMode } from '../../../demo/demoMode.ts'
 import type { LibraryBatch, LibraryStatus } from '../../../../lib/contracts/library.ts'
 
 const HELPER = 'http://localhost:47821'
@@ -30,6 +31,8 @@ export interface HelperCategory {
 }
 
 async function call<T>(path: string, body?: unknown): Promise<T> {
+  // The helper on this Mac holds real files, whoever is looking at the demo.
+  if (isDemoMode()) throw blockedInDemo()
   const res = await fetch(`${HELPER}${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -69,6 +72,7 @@ export const libraryHelper = {
 export function useLibraryHelper() {
   const [health, setHealth] = useState<HelperHealth | null | false>(null)
   const check = useCallback(() => {
+    if (isDemoMode()) { setHealth(false); return }
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 1500)
     fetch(`${HELPER}/health`, { signal: controller.signal })

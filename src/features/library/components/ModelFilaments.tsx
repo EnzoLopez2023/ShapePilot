@@ -162,7 +162,7 @@ export function ModelFilaments({ filaments }: { filaments: readonly LibraryFilam
   }, [filaments])
 
   return (
-    <Paper variant="outlined" sx={{ p: 1.5 }} component="section" aria-label="Filaments">
+    <Paper variant="outlined" sx={{ p: 1.5 }} component="section" aria-label="Filaments" data-tour="model-filaments">
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <Typography variant="h2" component="h2" sx={{ fontSize: '1.05rem' }}>Filaments</Typography>
         <Button size="small" startIcon={<RefreshRoundedIcon />} disabled={busy} onClick={() => void refresh()}>

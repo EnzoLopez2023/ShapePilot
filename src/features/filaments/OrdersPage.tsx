@@ -584,8 +584,12 @@ export default function OrdersPage() {
         />
       )}
 
-      {onTheWay.length > 0 && <Typography variant="h2" component="h2">On the way</Typography>}
-      {onTheWay.map(card)}
+      {onTheWay.length > 0 && (
+        <Stack data-tour="filament-orders" spacing={2}>
+          <Typography variant="h2" component="h2">On the way</Typography>
+          {onTheWay.map(card)}
+        </Stack>
+      )}
       {onTheWay.length > 0 && arrived.length > 0 && (
         <Typography variant="h2" component="h2">Delivered</Typography>
       )}

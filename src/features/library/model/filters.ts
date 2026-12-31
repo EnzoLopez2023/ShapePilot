@@ -1,6 +1,7 @@
 // The hub's filters survive opening a model and coming back (per browser tab),
 // and the model page steps through the same filtered list.
 import type { LibraryCollection, LibraryModelQuery, LibrarySort, LibraryStatus } from '../../../../lib/contracts/library.ts'
+import { tabStore } from '../../../state/browserStorage.ts'
 import { STATUS_ORDER } from './format.ts'
 
 export const SORT_OPTIONS: { value: LibrarySort; label: string }[] = [
@@ -38,7 +39,7 @@ export const DEFAULT_FILTERS: LibraryFilters = {
 
 export function readFilters(): LibraryFilters {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<LibraryFilters> | null
+    const saved = JSON.parse(tabStore().getItem(STORAGE_KEY) ?? 'null') as Partial<LibraryFilters> | null
     if (!saved || typeof saved !== 'object') return DEFAULT_FILTERS
     return {
       search: typeof saved.search === 'string' ? saved.search : '',
@@ -56,7 +57,7 @@ export function readFilters(): LibraryFilters {
 
 export function writeFilters(filters: LibraryFilters): void {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(filters))
+    tabStore().setItem(STORAGE_KEY, JSON.stringify(filters))
   } catch {
     // Storage unavailable (private mode): filters just reset on return.
   }

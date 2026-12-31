@@ -4,6 +4,7 @@ import {
 } from '@mui/material'
 import { useMsal } from '@azure/msal-react'
 import { AUTH_ENABLED } from '../../auth/msal.ts'
+import { exitDemo, isDemoMode } from '../../demo/demoMode.ts'
 import { getSettings, putPreferences } from './preferences.ts'
 import type { AccountProfile, AppPreferences } from './preferences.ts'
 import { useThemeMode } from '../../theme/ThemeModeProvider.tsx'
@@ -18,6 +19,7 @@ const FIELD_WIDTH = 260
 export default function SettingsPage() {
   const { preference, setPreference, palette, setPalette } = useThemeMode()
   const { instance } = useMsal()
+  const demo = isDemoMode()
   const [preferences, setPreferences] = useState<AppPreferences | null>(null)
   const [profile, setProfile] = useState<AccountProfile | null>(null)
   const [loading, setLoading] = useState(true)
@@ -126,11 +128,23 @@ export default function SettingsPage() {
         )}
       </Paper>
 
-      <Paper sx={{ p: 2 }}>
-        <LibraryDevicesPanel />
-      </Paper>
+      {!demo && (
+        <Paper sx={{ p: 2 }}>
+          <LibraryDevicesPanel />
+        </Paper>
+      )}
 
-      <Paper sx={{ p: 2 }}>
+      {demo ? (
+        <Paper sx={{ p: 2 }}>
+          <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+            <Typography variant="h2" component="h2">Account</Typography>
+            <Typography variant="body2" color="text.secondary">
+              The demo has no account. Sign in to keep your own designs, orders and printer history.
+            </Typography>
+            <Button variant="outlined" onClick={exitDemo}>Exit demo</Button>
+          </Stack>
+        </Paper>
+      ) : <Paper sx={{ p: 2 }}>
         <Stack spacing={1.5}>
           <Typography variant="h2" component="h2">Account</Typography>
           <Divider />
@@ -192,7 +206,7 @@ export default function SettingsPage() {
             )}
           </Box>
         </Stack>
-      </Paper>
+      </Paper>}
 
       <Box>
         <Button onClick={() => void load()}>Reload settings</Button>

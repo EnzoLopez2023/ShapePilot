@@ -39,14 +39,19 @@ const prefersReduced = (): boolean => {
   }
 }
 
-export interface LandingPageProps {
+interface SignInProps {
   onSignIn: () => void
   authConfigured: boolean
 }
 
+export interface LandingPageProps extends SignInProps {
+  /** Opens the read-only demo; it works with or without sign-in configured. */
+  onTryDemo: () => void
+}
+
 function SignInButton({
   onSignIn, authConfigured, ghost = false, sm = false, label = 'Sign in with Microsoft',
-}: LandingPageProps & { ghost?: boolean; sm?: boolean; label?: string }) {
+}: SignInProps & { ghost?: boolean; sm?: boolean; label?: string }) {
   return (
     <button
       type="button"
@@ -60,7 +65,16 @@ function SignInButton({
   )
 }
 
-export function LandingPage({ onSignIn, authConfigured }: LandingPageProps) {
+function DemoButton({ onTryDemo }: Pick<LandingPageProps, 'onTryDemo'>) {
+  return (
+    <button type="button" className="sp-btn sp-btn--ghost" onClick={onTryDemo}>
+      Browse read-only demo
+      <ArrowRight />
+    </button>
+  )
+}
+
+export function LandingPage({ onSignIn, authConfigured, onTryDemo }: LandingPageProps) {
   const { mode, preference, setPreference } = useThemeMode()
   const rootRef = useRef<HTMLDivElement>(null)
   const [stuck, setStuck] = useState(false)
@@ -199,8 +213,9 @@ export function LandingPage({ onSignIn, authConfigured }: LandingPageProps) {
             </p>
             <div className="sp-hero__ctas">
               <SignInButton {...auth} />
+              <DemoButton onTryDemo={onTryDemo} />
               <a
-                className="sp-btn sp-btn--ghost"
+                className="sp-hero__more"
                 href="#fig-01"
                 onClick={e => { e.preventDefault(); rootRef.current?.querySelector('#fig-01')?.scrollIntoView({ block: 'start' }) }}
               >
@@ -209,6 +224,8 @@ export function LandingPage({ onSignIn, authConfigured }: LandingPageProps) {
               </a>
             </div>
             <p className="sp-micro">
+              The demo needs no account and saves nothing.
+              <br />
               {authConfigured
                 ? 'Microsoft Entra sign-in · every tray scoped to your account · nothing shared'
                 : 'Sign-in isn’t configured for this build — set VITE_ENTRA_* to enable it.'}
@@ -392,7 +409,10 @@ export function LandingPage({ onSignIn, authConfigured }: LandingPageProps) {
             One sign-in gets you the layout canvas, both machine checks, and every export format.
             Built for the maker with a Bambu on the shelf and a Shaper on the bench.
           </p>
-          <SignInButton {...auth} />
+          <div className="sp-close__ctas">
+            <SignInButton {...auth} />
+            <DemoButton onTryDemo={onTryDemo} />
+          </div>
         </section>
       </main>
 

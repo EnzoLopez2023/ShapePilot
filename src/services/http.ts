@@ -4,6 +4,8 @@
 // serves the built SPA in production, so there is no configurable base URL and
 // no CORS anywhere. The bearer token is supplied by the auth layer through
 // `setAccessTokenProvider`, so feature services never touch MSAL.
+import { blockedInDemo, isDemoMode } from '../demo/demoMode.ts'
+import { demoRequest } from '../demo/transport.ts'
 import { ApiRequestError } from './errors.ts'
 
 export type AccessTokenProvider = () => Promise<string | null>
@@ -17,7 +19,12 @@ export const setAccessTokenProvider = (next: AccessTokenProvider): void => { pro
  * asset transfers carry a raw body and their own timeout. Everything else
  * should use `apiRequest` and never touch this.
  */
-export const accessToken = (): Promise<string | null> => provider()
+export const accessToken = async (): Promise<string | null> => {
+  // Everything that carries its own bytes asks here first, so this is where the
+  // demo stops an upload before it is sent.
+  if (isDemoMode()) throw blockedInDemo()
+  return provider()
+}
 
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
@@ -113,6 +120,7 @@ async function request<T>(
 
 /** Every request is bounded, cancellable, and carries a fresh access token. */
 export function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (isDemoMode()) return demoRequest<T>(path, options)
   return request(path, options, async response => {
     if (response.status === 204) return null as T
     const text = await response.text()
@@ -122,5 +130,6 @@ export function apiRequest<T>(path: string, options: RequestOptions = {}): Promi
 
 /** Authenticated reports are downloaded, never put behind an anonymous URL. */
 export function apiBlobRequest(path: string, options: RequestOptions = {}): Promise<Blob> {
+  if (isDemoMode()) return demoRequest<Blob>(path, options)
   return request(path, options, response => response.blob())
 }
