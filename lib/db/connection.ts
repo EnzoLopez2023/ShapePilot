@@ -9,6 +9,8 @@
 //                           provide; enabling it there corrupts the file.
 //   foreign_keys = ON       the pocket cascade is load-bearing.
 //   busy_timeout = bounded  a stuck writer must fail, not hang a request.
+//   cache_size = 32 MiB     a page miss is a network read on that same share;
+//                           SQLite's 2 MB default re-read the Library each time.
 //
 // Deliberately absent: integrity scans, repair, backup, or any unbounded work.
 // Those live in the explicit recovery and import commands only.
@@ -26,6 +28,8 @@ import {
   schemaObjectsHash,
 } from './identity.ts'
 import { verifyNativeFileIdentity } from './nativeIdentity.ts'
+
+const PAGE_CACHE_KIB = 32 * 1024
 
 export type SqliteDatabase = DatabaseConstructor.Database
 
@@ -390,6 +394,7 @@ export function applyConnectionPragmas(
   handle.pragma('journal_mode = DELETE')
   handle.pragma('foreign_keys = ON')
   handle.pragma(`busy_timeout = ${busyTimeoutMs}`)
+  handle.pragma(`cache_size = -${PAGE_CACHE_KIB}`)
 
   // An in-memory database has no rollback journal to write and SQLite pins it
   // to "memory"; the DELETE requirement exists to keep WAL off a file on an SMB

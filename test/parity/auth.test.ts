@@ -266,6 +266,24 @@ describe('HTTP gate', () => {
     assert.equal(revoked.status, 403)
   })
 
+  test('a signed-in read writes nothing once the member is known', async () => {
+    const server = await track(startTestServer({
+      label: 'auth-read-only',
+      verifier: stubVerifier({ before: validClaims(), after: validClaims({ name: 'Renamed Person' }) }),
+    }))
+    const changes = () =>
+      (server.database.handle.prepare('SELECT total_changes() AS n').get() as { n: number }).n
+    await server.fetchJson('/api/library/overview', { token: 'before' })
+    const settled = changes()
+    assert.equal((await server.fetchJson('/api/library/overview', { token: 'before' })).status, 200)
+    assert.equal(changes(), settled)
+
+    // A new display name is still picked up.
+    await server.fetchJson('/api/library/overview', { token: 'after' })
+    const member = await server.repos.memberships.find({ tenantId: TEST_TENANT, oid: TEST_OID })
+    assert.equal(member?.displayName, 'Renamed Person')
+  })
+
   test('a token role claim cannot grant admin on its own', async () => {
     const server = await track(startTestServer({
       label: 'auth-role-claim',

@@ -179,6 +179,67 @@ describe('sync', () => {
     expect((await server.fetchJson('/api/library/plan', { token: OWNER })).body).toEqual(plan)
   })
 
+  const changes = () =>
+    (server.database.handle.prepare('SELECT total_changes() AS n').get() as { n: number }).n
+
+  test('a sync that changes nothing rewrites no model, file or timestamp, and loses none', async () => {
+    const device = await deviceToken()
+    // More than one slice, so the run is assembled across transactions.
+    const models = Array.from({ length: 60 }, (_, i) => syncedModel({
+      id: `0b5f6c2e-1111-4222-8333-${String(i).padStart(12, '0')}`,
+      files: [{ ...syncedModel().files[0], relPath: `Festool/${i}/divider.3mf` }],
+    }))
+    const first = '2026-10-15T00:00:00.000Z'
+    const second = '2026-10-16T00:00:00.000Z'
+    await sync(device, '/models', { startedAt: first, models })
+    await sync(device, '/commit', { startedAt: first })
+    const rows = () => server.database.handle.prepare('SELECT * FROM library_models ORDER BY id').all()
+    const files = () => server.database.handle.prepare('SELECT * FROM library_files ORDER BY id').all()
+    const before = { rows: rows(), files: files() }
+
+    const count = changes()
+    await sync(device, '/models', { startedAt: second, models })
+    // Only the list of what this run saw.
+    expect(changes() - count).toBe(1)
+    expect((await sync<{ missing: number }>(device, '/commit', { startedAt: second })).body.missing).toBe(0)
+    expect({ rows: rows(), files: files() }).toEqual(before)
+  })
+
+  test('a changed file, a moved file and a returning model are still written', async () => {
+    const device = await deviceToken()
+    const at = (day: number) => `2026-10-${day}T00:00:00.000Z`
+    const file = syncedModel().files[0]
+    const other = syncedModel({ id: SECOND_ID, files: [] })
+    await sync(device, '/models', { startedAt: at(15), models: [syncedModel(), other] })
+    const detail = async (id: string) =>
+      (await server.fetchJson<LibraryModelDetail>(`/api/library/models/${id}`, { token: OWNER })).body
+
+    // Nothing the model row aggregates changes here, only the file itself.
+    await sync(device, '/models', { startedAt: at(16), models: [syncedModel({ files: [{ ...file, sha256: sha('resaved') }] }), other] })
+    expect((await detail(MODEL_ID)).files[0].sha256).toBe(sha('resaved'))
+
+    await sync(device, '/models', { startedAt: at(17), models: [{ ...other, files: [file] }, syncedModel({ files: [] })] })
+    expect((await detail(MODEL_ID)).files).toEqual([])
+    expect((await detail(SECOND_ID)).files).toHaveLength(1)
+
+    await sync(device, '/models', { startedAt: at(18), models: [syncedModel({ files: [] })] })
+    expect((await sync<{ missing: number }>(device, '/commit', { startedAt: at(18) })).body.missing).toBe(1)
+    expect((await detail(SECOND_ID)).state).toBe('missing')
+    await sync(device, '/models', { startedAt: at(19), models: [syncedModel({ files: [] }), { ...other, files: [file] }] })
+    expect((await detail(SECOND_ID)).state).toBe('present')
+  })
+
+  test('two overlapping runs do not mark each other\'s models missing', async () => {
+    const device = await deviceToken()
+    const [a, b, c] = ['2026-10-15T00:00:00.000Z', '2026-10-16T00:00:00.000Z', '2026-10-16T00:00:05.000Z']
+    await sync(device, '/models', { startedAt: a, models: [syncedModel()] })
+    await sync(device, '/models', { startedAt: b, models: [syncedModel()] })
+    await sync(device, '/models', { startedAt: c, models: [syncedModel()] })
+    for (const startedAt of [b, c]) {
+      expect((await sync<{ missing: number }>(device, '/commit', { startedAt })).body.missing).toBe(0)
+    }
+  })
+
   test('a sync batch larger than the app-wide JSON limit is accepted', async () => {
     const device = await deviceToken()
     const models = Array.from({ length: 300 }, (_, i) => syncedModel({

@@ -49,10 +49,14 @@ export function createMembershipRepository(db: SqliteDatabase): MembershipReposi
 
   const ensureTx = db.transaction((input: MembershipUpsert): MembershipRow => {
     const { owner } = input
-    insert.run(
-      owner.tenantId, owner.oid, input.initialRole ?? 'user',
-      bounded(input.displayName), bounded(input.email))
-    touch.run(bounded(input.displayName), bounded(input.email), owner.tenantId, owner.oid)
+    const displayName = bounded(input.displayName)
+    const email = bounded(input.email)
+    // Every authenticated request lands here, so the usual case must stay a
+    // read: a write is a journalled commit on the network share.
+    const known = select.get(owner.tenantId, owner.oid)
+    if (known && known.display_name === displayName && known.email === email) return known
+    if (known) touch.run(displayName, email, owner.tenantId, owner.oid)
+    else insert.run(owner.tenantId, owner.oid, input.initialRole ?? 'user', displayName, email)
     const row = select.get(owner.tenantId, owner.oid)
     if (!row) throw new Error('membership row missing immediately after upsert')
     return row

@@ -333,6 +333,61 @@ const toDevice = (row: DeviceRow): LibraryDevice => ({
   revokedAt: row.revoked_at,
 })
 
+/** How each `updateLocation` parameter is stored, so an unchanged model can be told from a changed one. */
+const LOCATION_COLUMNS = {
+  category: 'category', folder: 'folder', license: 'license', description: 'description',
+  sourceSite: 'source_site', sourceModelId: 'source_model_id', thumbHash: 'thumb_hash', gallery: 'gallery_json',
+  formats: 'formats_json', fileCount: 'file_count', totalBytes: 'total_bytes', plateCount: 'plate_count',
+  printer: 'printer', filaments: 'filaments_json', estSeconds: 'est_seconds', estGrams: 'est_grams',
+  isSliced: 'is_sliced', bbox: 'bbox_json',
+} satisfies Record<string, keyof ModelRow>
+
+const EDITABLE_COLUMNS = {
+  title: 'title', status: 'status', tags: 'tags_json', notes: 'notes', designer: 'designer',
+  sourceUrl: 'source_url', diskVersion: 'disk_version',
+} satisfies Record<string, keyof ModelRow>
+
+const FILE_COLUMNS = {
+  relPath: 'rel_path', filename: 'filename', kind: 'kind', size: 'size', sha256: 'sha256', geomHash: 'geom_hash',
+  mtime: 'mtime', triangles: 'triangles', bbox: 'bbox_json', isSliced: 'is_sliced', printer: 'printer',
+  seconds: 'seconds', grams: 'grams', plates: 'plates_json', profileTitle: 'profile_title',
+  filaments: 'filaments_json', generator: 'generator', thumbHash: 'thumb_hash',
+} satisfies Record<string, keyof FileRow>
+
+function stored<K extends string, Row>(row: Row, columns: Record<K, keyof Row>, values: Record<K, unknown>): boolean {
+  return (Object.keys(columns) as K[]).every(key => row[columns[key]] === values[key])
+}
+
+const fileValues = (f: SyncedModel['files'][number]) => ({
+  relPath: f.relPath,
+  filename: f.filename,
+  kind: f.kind,
+  size: f.size,
+  sha256: f.sha256,
+  geomHash: f.geomHash,
+  mtime: f.mtime,
+  triangles: f.triangles,
+  bbox: f.bbox ? JSON.stringify(f.bbox) : null,
+  isSliced: f.isSliced ? 1 : 0,
+  printer: f.printer,
+  seconds: f.seconds,
+  grams: f.grams,
+  plates: JSON.stringify(f.plates),
+  profileTitle: f.profileTitle,
+  filaments: JSON.stringify(f.filaments),
+  generator: f.generator,
+  thumbHash: f.thumbHash,
+})
+
+/** The models one organizer run has reported so far; `at` is that run's start time. */
+interface SyncSeen {
+  at: string
+  ids: string[]
+}
+const SEEN_RUNS_KEPT = 4
+/** Models written per transaction: other requests are answered between slices. */
+const SYNC_SLICE = 25
+
 type O = [string, string]
 const own = (owner: Owner): O => [owner.tenantId, owner.oid]
 
@@ -369,8 +424,10 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
 
   const stateValue = <T>(owner: Owner, key: string, fallback: T): T =>
     json<T>(getState.get(...own(owner), key)?.value ?? null, fallback)
-  const putState = (owner: Owner, key: string, value: unknown) =>
-    setState.run(...own(owner), key, JSON.stringify(value))
+  const putState = (owner: Owner, key: string, value: unknown) => {
+    const next = JSON.stringify(value)
+    if (getState.get(...own(owner), key)?.value !== next) setState.run(...own(owner), key, next)
+  }
   const statsMap = (owner: Owner) => new Map(statsRows.all(...own(owner)).map(r => [r.model_id, r]))
 
   function applyPrintResult(owner: Owner, modelId: string, result: LibraryPrintResult) {
@@ -446,12 +503,16 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
     }
   }
 
-  const syncModels = db.transaction((owner: Owner, models: SyncedModel[], seen: string) => {
+  /**
+   * Writes only the models that differ from what is stored. The organizer sends
+   * every model every 15 minutes, and the database is on a network share where
+   * each page written is a round trip that blocks every other request: rewriting
+   * an unchanged Library took the whole app down for half a minute at a time.
+   */
+  const syncSlice = db.transaction((owner: Owner, models: SyncedModel[], seen: string) => {
     const base = { tenant: owner.tenantId, oid: owner.oid }
     for (const model of models) {
       const editable = {
-        ...base,
-        id: model.id,
         title: model.title,
         status: model.status,
         tags: JSON.stringify(model.tags),
@@ -460,27 +521,8 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
         sourceUrl: model.sourceUrl,
         diskVersion: model.diskVersion,
       }
-      const existing = getModelRow.get(...own(owner), model.id)
-      if (!existing) {
-        insertModel.run({
-          ...editable,
-          category: model.category,
-          folder: model.folder,
-          license: model.license,
-          description: model.description,
-          sourceSite: model.sourceSite,
-          sourceModelId: model.sourceModelId,
-          diskCreatedAt: model.diskCreatedAt,
-          seen,
-        })
-      } else if (model.diskVersion >= existing.edit_version) {
-        // The disk has caught up with (or is ahead of) the edits made here.
-        updateFromDisk.run(editable)
-      }
       const agg = aggregateFiles(model.files)
-      updateLocation.run({
-        ...base,
-        id: model.id,
+      const location = {
         category: model.category,
         folder: model.folder,
         license: model.license,
@@ -499,49 +541,87 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
         estGrams: agg.estGrams,
         isSliced: agg.isSliced ? 1 : 0,
         bbox: agg.bbox ? JSON.stringify(agg.bbox) : null,
-        seen,
-      })
-      deleteModelFiles.run(...own(owner), model.id)
-      for (const f of model.files) {
-        // A file that moved between model folders still owns its path exactly once.
-        deleteFileByPath.run(...own(owner), f.relPath)
-        insertFile.run({
-          ...base,
-          modelId: model.id,
-          relPath: f.relPath,
-          filename: f.filename,
-          kind: f.kind,
-          size: f.size,
-          sha256: f.sha256,
-          geomHash: f.geomHash,
-          mtime: f.mtime,
-          triangles: f.triangles,
-          bbox: f.bbox ? JSON.stringify(f.bbox) : null,
-          isSliced: f.isSliced ? 1 : 0,
-          printer: f.printer,
-          seconds: f.seconds,
-          grams: f.grams,
-          plates: JSON.stringify(f.plates),
-          profileTitle: f.profileTitle,
-          filaments: JSON.stringify(f.filaments),
-          generator: f.generator,
-          thumbHash: f.thumbHash,
-        })
+      }
+      const files = model.files.map(fileValues)
+
+      const existing = getModelRow.get(...own(owner), model.id)
+      // The disk has caught up with (or is ahead of) the edits made here.
+      const diskWins = existing !== undefined && model.diskVersion >= existing.edit_version
+      const editsStored = existing !== undefined && (!diskWins || stored(existing, EDITABLE_COLUMNS, editable))
+      const filesStored = existing !== undefined && sameFiles(owner, model.id, files)
+      if (!existing || !editsStored || !filesStored
+        || existing.state !== 'present' || !stored(existing, LOCATION_COLUMNS, location)) {
+        if (!existing) {
+          insertModel.run({
+            ...base,
+            ...editable,
+            id: model.id,
+            category: model.category,
+            folder: model.folder,
+            license: model.license,
+            description: model.description,
+            sourceSite: model.sourceSite,
+            sourceModelId: model.sourceModelId,
+            diskCreatedAt: model.diskCreatedAt,
+            seen,
+          })
+        } else if (!editsStored) {
+          updateFromDisk.run({ ...base, ...editable, id: model.id })
+        }
+        updateLocation.run({ ...base, ...location, id: model.id, seen })
+      }
+      if (!filesStored) {
+        deleteModelFiles.run(...own(owner), model.id)
+        for (const file of files) {
+          // A file that moved between model folders still owns its path exactly once.
+          deleteFileByPath.run(...own(owner), file.relPath)
+          insertFile.run({ ...base, ...file, modelId: model.id })
+        }
       }
       if (model.mergedFrom?.length) absorbAliases(owner, model.id, model.mergedFrom)
     }
   })
 
-  const markMissing = db.prepare<[...O, string]>(`
-    UPDATE library_models SET state = 'missing', updated_at = ${NOW}
-    WHERE ${WHERE_OWNER} AND state = 'present' AND last_seen_at < ?`)
+  function sameFiles(owner: Owner, modelId: string, files: ReturnType<typeof fileValues>[]): boolean {
+    const rows = new Map(fileRows.all(...own(owner), modelId).map(row => [row.rel_path, row]))
+    return rows.size === files.length && files.every(file => {
+      const row = rows.get(file.relPath)
+      return row !== undefined && stored(row, FILE_COLUMNS, file)
+    })
+  }
+
+  // Which models a run saw is kept as one small value: stamping last_seen_at on
+  // every row would rewrite the whole table to say that nothing happened. Runs
+  // are kept apart because the launchd job and the helper can overlap.
+  const recordSeen = db.transaction((owner: Owner, models: SyncedModel[], at: string) => {
+    const runs = stateValue<SyncSeen[]>(owner, 'sync_seen', [])
+    const ids = new Set(runs.find(run => run.at === at)?.ids)
+    for (const model of models) ids.add(model.id)
+    putState(owner, 'sync_seen', [{ at, ids: [...ids] }, ...runs.filter(run => run.at !== at)].slice(0, SEEN_RUNS_KEPT))
+  })
+
+  async function syncModels(owner: Owner, models: SyncedModel[], seen: string): Promise<void> {
+    for (let i = 0; i < models.length; i += SYNC_SLICE) {
+      if (i > 0) await new Promise<void>(resolve => { setImmediate(resolve) })
+      syncSlice(owner, models.slice(i, i + SYNC_SLICE), seen)
+    }
+    recordSeen(owner, models, seen)
+  }
+
+  const notStampedSince = db.prepare<[...O, string], { id: string }>(
+    `SELECT id FROM library_models WHERE ${WHERE_OWNER} AND state = 'present' AND last_seen_at < ?`)
+  const markMissing = db.prepare<[...O, string]>(
+    `UPDATE library_models SET state = 'missing', updated_at = ${NOW} WHERE ${WHERE_OWNER} AND id = ?`)
 
   const commitSync = db.transaction((owner: Owner, input: Parameters<LibraryRepository['commitSync']>[1]) => {
-    const missing = markMissing.run(...own(owner), input.startedAt).changes
+    const runs = stateValue<SyncSeen[]>(owner, 'sync_seen', []).filter(run => run.at >= input.startedAt)
+    const seen = new Set(runs.flatMap(run => run.ids))
+    const gone = notStampedSince.all(...own(owner), input.startedAt).filter(row => !seen.has(row.id))
+    for (const { id } of gone) markMissing.run(...own(owner), id)
     if (input.plan !== undefined) putState(owner, 'plan', input.plan)
     if (Array.isArray(input.batches)) putState(owner, 'batches', input.batches.slice(0, 200))
     putState(owner, 'last_sync', input.lastSync)
-    return { missing }
+    return { missing: gone.length }
   })
 
   const hasThumb = db.prepare<[...O, string], { hash: string }>(
@@ -684,7 +764,10 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
     ON CONFLICT (owner_tenant_id, owner_oid, job_key) WHERE job_key IS NOT NULL DO UPDATE SET
       title = excluded.title, result = excluded.result, started_at = excluded.started_at,
       ended_at = excluded.ended_at, seconds = excluded.seconds, grams = excluded.grams,
-      materials_json = excluded.materials_json`)
+      materials_json = excluded.materials_json
+    WHERE (title, result, started_at, ended_at, seconds, grams, materials_json) IS NOT
+      (excluded.title, excluded.result, excluded.started_at, excluded.ended_at, excluded.seconds, excluded.grams,
+        excluded.materials_json)`)
   const jobsNeedingMatch = db.prepare<O, PrintRow>(`
     SELECT * FROM library_prints WHERE ${WHERE_OWNER} AND source = 'bambu' AND match_state IN ('unmatched', 'suggested')`)
   const matchModels = db.prepare<O, { id: string; title: string }>(
@@ -706,17 +789,21 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
     }
     const models = matchModels.all(...own(owner)).map(m => ({ ...m, files: files.get(m.id) ?? [] }))
     const counts: LibraryMatchCounts = { auto: 0, suggested: 0, unmatched: 0 }
+    const decide = (job: PrintRow, modelId: string | null, state: LibraryPrint['matchState'], score: number | null) => {
+      if (job.model_id === modelId && job.match_state === state && job.match_score === score) return
+      setMatch.run(modelId, state, score, ...own(owner), job.id)
+    }
     for (const job of jobsNeedingMatch.all(...own(owner))) {
       const match = scoreJobAgainstModels({ title: job.title, grams: job.grams, startedAt: job.started_at }, models)
       if (match && match.score >= AUTO_MATCH_SCORE && !match.ambiguous) {
-        setMatch.run(match.modelId, 'auto', match.score, ...own(owner), job.id)
+        decide(job, match.modelId, 'auto', match.score)
         applyPrintResult(owner, match.modelId, job.result)
         counts.auto += 1
       } else if (match && match.score >= SUGGEST_MATCH_SCORE && !match.ambiguous) {
-        setMatch.run(match.modelId, 'suggested', match.score, ...own(owner), job.id)
+        decide(job, match.modelId, 'suggested', match.score)
         counts.suggested += 1
       } else {
-        setMatch.run(null, 'unmatched', match?.score ?? null, ...own(owner), job.id)
+        decide(job, null, 'unmatched', match?.score ?? null)
         counts.unmatched += 1
       }
     }
@@ -922,7 +1009,7 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
   const touchDevice = db.prepare<[string]>(`UPDATE library_devices SET last_seen_at = ${NOW} WHERE id = ?`)
 
   return {
-    async syncModels(owner, models, seen) { syncModels(owner, models, seen) },
+    syncModels,
     async commitSync(owner, input) { return commitSync(owner, input) },
     async knownThumbs(owner, hashes) {
       return new Set(hashes.filter(h => hasThumb.get(...own(owner), h)))
@@ -1076,7 +1163,8 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
     async deviceByHash(tokenHash) {
       const row = deviceRowByHash.get(tokenHash)
       if (!row) return null
-      touchDevice.run(row.id)
+      // A sync is many requests; one stamp a minute says as much as one each.
+      if (!row.last_seen_at || Date.now() - Date.parse(row.last_seen_at) >= 60_000) touchDevice.run(row.id)
       return { id: row.id, owner: { tenantId: row.owner_tenant_id, oid: row.owner_oid }, name: row.name }
     },
 
