@@ -74,6 +74,17 @@ describe('matching a source to a catalogue colour', () => {
     assert.equal(matchSource(normalizeSource({ material: 'PLA', filamentId: '', color: '#FFFFFFFF' })), null)
   })
 
+  test('black PETG goes to the line its preset names, not to whichever is listed first', () => {
+    const black = (filamentId: string) =>
+      matchSource(normalizeSource({ material: 'PETG', filamentId, color: '#000000FF' }))?.key
+    assert.equal(black('GFG00'), 'bambu-lab/petg/basic/black-30105')
+    assert.equal(black('GFG01'), 'bambu-lab/petg/translucent/clear-32101')
+    assert.equal(black('GFG02'), 'bambu-lab/petg/hf/black-33102')
+    assert.equal(black('GFG03'), 'bambu-lab/petg/matte/black-35101')
+    // A generic preset says nothing about the line, so it stays a question.
+    assert.equal(black('GFG99'), undefined)
+  })
+
   test('a retired code beside its identical replacement resolves to the one you can buy', () => {
     assert.equal(matchSource(normalizeSource({ material: 'PLA', filamentId: 'GFA00', color: '#0A2989FF' }))?.key, BLUE_CURRENT)
   })
