@@ -229,6 +229,21 @@ describe('sync', () => {
     expect((await detail(SECOND_ID)).state).toBe('present')
   })
 
+  test('a match decided while jobs are being scored is not overwritten', async () => {
+    const device = await deviceToken()
+    await sync(device, '/models', { startedAt: '2026-10-15T00:00:00.000Z', models: [syncedModel()] })
+    const owner = { tenantId: TEST_TENANT, oid: TEST_OID }
+    const scoring = server.repos.library.importJobs(owner, [{
+      key: 'c:1', title: 'Systainer divider', result: 'completed', startedAt: null, endedAt: null,
+      seconds: null, grams: null, materials: [],
+    }], '2026-10-15T00:00:00.000Z', '2026-10-15T00:00:00.000Z')
+    const { id } = server.database.handle.prepare('SELECT id FROM library_prints').get() as { id: number }
+    const rejected = server.repos.library.rejectMatch(owner, id)
+    expect(await scoring).toEqual({ auto: 0, suggested: 0, unmatched: 0 })
+    expect((await rejected)?.matchState).toBe('rejected')
+    expect(server.database.handle.prepare('SELECT match_state FROM library_prints').get()).toEqual({ match_state: 'rejected' })
+  })
+
   test('two overlapping runs do not mark each other\'s models missing', async () => {
     const device = await deviceToken()
     const [a, b, c] = ['2026-10-15T00:00:00.000Z', '2026-10-16T00:00:00.000Z', '2026-10-16T00:00:05.000Z']

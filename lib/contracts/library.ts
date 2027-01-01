@@ -569,6 +569,48 @@ export interface JobMatch {
 }
 
 /**
+ * `titleSimilarity` of one title against many, with each name normalized and
+ * split once and looked up by trigram, so a name sharing none costs nothing.
+ */
+function titleIndex() {
+  const ids = new Map<string, number>()
+  const totals: number[] = []
+  const postings = new Map<string, { id: number; n: number }[]>()
+  return {
+    /** The name's position in `similarities`, or null when it normalizes to nothing. */
+    add(name: unknown): number | null {
+      const normalized = normalizeTitle(name)
+      if (!normalized) return null
+      const known = ids.get(normalized)
+      if (known !== undefined) return known
+      const id = totals.length
+      ids.set(normalized, id)
+      let total = 0
+      for (const [gram, n] of trigrams(normalized)) {
+        total += n
+        const list = postings.get(gram)
+        if (list) list.push({ id, n })
+        else postings.set(gram, [{ id, n }])
+      }
+      totals.push(total)
+      return id
+    },
+    similarities(title: unknown): Float64Array {
+      const shared = new Float64Array(totals.length)
+      const normalized = normalizeTitle(title)
+      if (!normalized) return shared
+      let total = 0
+      for (const [gram, n] of trigrams(normalized)) {
+        total += n
+        for (const entry of postings.get(gram) ?? []) shared[entry.id] += Math.min(n, entry.n)
+      }
+      for (let id = 0; id < shared.length; id += 1) shared[id] = (2 * shared[id]) / (total + totals[id])
+      return shared
+    },
+  }
+}
+
+/**
  * Scores every model for one printer job. Bambu job titles are usually the
  * project or plate name, so the job title is compared with model titles, file
  * names and plate names; matching sliced weights nudge the score.
@@ -577,38 +619,48 @@ export interface JobMatch {
  * ("0.16mm layer, 2 walls, 15% infill"). Those names are shared by many
  * models, so a profile-name match is only confident when the job's weight
  * agrees with the file's; otherwise it is at most a suggestion.
+ *
+ * The models are prepared once and the returned function scores each job.
  */
-export function scoreJobAgainstModels(job: MatchJob, models: MatchModel[]): JobMatch | null {
-  const scored: { modelId: string; score: number; files: MatchFile[] }[] = []
-  const grams = num(job.grams)
-  for (const model of models) {
-    const { files } = model
-    const names = [model.title, ...files.map(f => f.filename), ...files.flatMap(f => f.plates.map(p => p.name).filter(Boolean))]
-    let score = Math.max(...names.map(n => titleSimilarity(job.title, n)))
+export function createJobMatcher(models: MatchModel[]): (job: MatchJob) => JobMatch | null {
+  const index = titleIndex()
+  const indexed = (names: unknown[]) => [...new Set(names.map(index.add))].filter((id): id is number => id !== null)
+  const prepared = models.map(({ id, title, files }) => ({
+    id,
+    files,
+    names: indexed([title, ...files.map(f => f.filename), ...files.flatMap(f => f.plates.map(p => p.name).filter(Boolean))]),
+    profiles: indexed(files.map(f => f.profileTitle).filter(Boolean)),
     // A job may print the whole project or a single plate, so compare with both.
-    const weights = files.flatMap(f => [num(f.grams), ...f.plates.map(p => num(p.grams))]).filter((w): w is number => Boolean(w))
-    const weightKnown = Boolean(grams && weights.length)
-    const weightClose = weightKnown && weights.some(w => Math.abs(w - grams!) / Math.max(w, grams!) <= 0.1)
-    if (weightKnown) score += weightClose ? 0.1 : -0.05
-    const profiles = files.map(f => f.profileTitle).filter(Boolean)
-    const profileSimilarity = profiles.length ? Math.max(...profiles.map(p => titleSimilarity(job.title, p))) : 0
-    if (profileSimilarity >= 0.9) score = Math.max(score, weightClose ? 0.97 : weightKnown ? 0.5 : 0.75)
-    scored.push({ modelId: model.id, score: Math.max(0, Math.min(1, score)), files })
+    weights: files.flatMap(f => [num(f.grams), ...f.plates.map(p => num(p.grams))]).filter((w): w is number => Boolean(w)),
+  }))
+
+  return job => {
+    const similarity = index.similarities(job.title)
+    const closest = (ids: number[]) => ids.reduce((best, id) => Math.max(best, similarity[id]), 0)
+    const grams = num(job.grams)
+    const scored = prepared.map(({ id, files, names, profiles, weights }) => {
+      let score = closest(names)
+      const weightKnown = Boolean(grams && weights.length)
+      const weightClose = weightKnown && weights.some(w => Math.abs(w - grams!) / Math.max(w, grams!) <= 0.1)
+      if (weightKnown) score += weightClose ? 0.1 : -0.05
+      if (closest(profiles) >= 0.9) score = Math.max(score, weightClose ? 0.97 : weightKnown ? 0.5 : 0.75)
+      return { modelId: id, score: Math.max(0, Math.min(1, score)), files }
+    })
+    if (!scored.length) return null
+    scored.sort((a, b) => b.score - a.score)
+    const [best] = scored
+    let tied = scored.filter(s => best.score - s.score < 0.04)
+    // Copies of the same project (e.g. a later revision re-downloaded) tie on
+    // name. A copy whose every file was written after the print started cannot
+    // be what was printed, so if exactly one tied copy predates the job, it wins.
+    const started = Date.parse(job.startedAt ?? '')
+    if (tied.length > 1 && Number.isFinite(started)) {
+      const predates = tied.filter(s => s.files.some(f => Date.parse(f.mtime ?? '') <= started))
+      if (predates.length === 1) tied = predates
+    }
+    // Two models equally close is neither an automatic match nor a useful suggestion.
+    return { modelId: tied[0].modelId, score: tied[0].score, ambiguous: tied.length > 1 }
   }
-  if (!scored.length) return null
-  scored.sort((a, b) => b.score - a.score)
-  const [best] = scored
-  let tied = scored.filter(s => best.score - s.score < 0.04)
-  // Copies of the same project (e.g. a later revision re-downloaded) tie on
-  // name. A copy whose every file was written after the print started cannot
-  // be what was printed, so if exactly one tied copy predates the job, it wins.
-  const started = Date.parse(job.startedAt ?? '')
-  if (tied.length > 1 && Number.isFinite(started)) {
-    const predates = tied.filter(s => s.files.some(f => Date.parse(f.mtime ?? '') <= started))
-    if (predates.length === 1) tied = predates
-  }
-  // Two models equally close is neither an automatic match nor a useful suggestion.
-  return { modelId: tied[0].modelId, score: tied[0].score, ambiguous: tied.length > 1 }
 }
 
 /** A completed print marks a model printed; a failure only marks it failed if it was never printed. */

@@ -17,11 +17,11 @@
 import type { SqliteDatabase } from '../connection.ts'
 import type { Owner } from './contracts.ts'
 import {
-  aggregateFiles, cleanSmartQuery, matchesQuery, scoreJobAgainstModels, statusAfterPrint,
+  aggregateFiles, cleanSmartQuery, matchesQuery, createJobMatcher, statusAfterPrint,
   AUTO_MATCH_SCORE, SUGGEST_MATCH_SCORE,
 } from '../../contracts/library.ts'
 import type {
-  Bbox, LibraryBatch, LibraryCollection, LibraryDevice, LibraryDuplicateGroup, LibraryFile, LibraryFilament,
+  Bbox, JobMatch, LibraryBatch, LibraryCollection, LibraryDevice, LibraryDuplicateGroup, LibraryFile, LibraryFilament,
   LibraryMatchCounts, LibraryModel, LibraryModelDetail, LibraryModelQuery, LibraryOverview, LibraryPlan,
   LibraryPlate, LibraryPrint, LibraryPrintResult, LibraryQuery, LibraryStatus, MatchModel, SyncedModel,
 } from '../../contracts/library.ts'
@@ -387,6 +387,9 @@ interface SyncSeen {
 const SEEN_RUNS_KEPT = 4
 /** Models written per transaction: other requests are answered between slices. */
 const SYNC_SLICE = 25
+/** Jobs scored between pauses, for the same reason. */
+const MATCH_SLICE = 10
+const pause = () => new Promise<void>(resolve => { setImmediate(resolve) })
 
 type O = [string, string]
 const own = (owner: Owner): O => [owner.tenantId, owner.oid]
@@ -602,7 +605,7 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
 
   async function syncModels(owner: Owner, models: SyncedModel[], seen: string): Promise<void> {
     for (let i = 0; i < models.length; i += SYNC_SLICE) {
-      if (i > 0) await new Promise<void>(resolve => { setImmediate(resolve) })
+      if (i > 0) await pause()
       syncSlice(owner, models.slice(i, i + SYNC_SLICE), seen)
     }
     recordSeen(owner, models, seen)
@@ -775,7 +778,7 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
   const matchFiles = db.prepare<O, { model_id: string; filename: string; grams: number | null; plates_json: string; profile_title: string | null; mtime: string | null }>(
     `SELECT model_id, filename, grams, plates_json, profile_title, mtime FROM library_files WHERE ${WHERE_OWNER}`)
 
-  function matchPrints(owner: Owner): LibraryMatchCounts {
+  function matchCandidates(owner: Owner): MatchModel[] {
     const files = new Map<string, MatchModel['files']>()
     for (const f of matchFiles.all(...own(owner))) {
       if (!files.has(f.model_id)) files.set(f.model_id, [])
@@ -787,27 +790,39 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
         mtime: f.mtime,
       })
     }
-    const models = matchModels.all(...own(owner)).map(m => ({ ...m, files: files.get(m.id) ?? [] }))
+    return matchModels.all(...own(owner)).map(m => ({ ...m, files: files.get(m.id) ?? [] }))
+  }
+
+  const applyMatches = db.transaction((owner: Owner, scored: { job: PrintRow; match: JobMatch | null }[]) => {
     const counts: LibraryMatchCounts = { auto: 0, suggested: 0, unmatched: 0 }
-    const decide = (job: PrintRow, modelId: string | null, state: LibraryPrint['matchState'], score: number | null) => {
-      if (job.model_id === modelId && job.match_state === state && job.match_score === score) return
-      setMatch.run(modelId, state, score, ...own(owner), job.id)
-    }
-    for (const job of jobsNeedingMatch.all(...own(owner))) {
-      const match = scoreJobAgainstModels({ title: job.title, grams: job.grams, startedAt: job.started_at }, models)
-      if (match && match.score >= AUTO_MATCH_SCORE && !match.ambiguous) {
-        decide(job, match.modelId, 'auto', match.score)
-        applyPrintResult(owner, match.modelId, job.result)
-        counts.auto += 1
-      } else if (match && match.score >= SUGGEST_MATCH_SCORE && !match.ambiguous) {
-        decide(job, match.modelId, 'suggested', match.score)
-        counts.suggested += 1
-      } else {
-        decide(job, null, 'unmatched', match?.score ?? null)
-        counts.unmatched += 1
+    for (const { job: { id }, match } of scored) {
+      // Scoring let other requests in: a job decided or a model deleted meanwhile is left alone.
+      const job = getPrintRow.get(...own(owner), id)
+      if (!job || (job.match_state !== 'unmatched' && job.match_state !== 'suggested')) continue
+      const usable = match && !match.ambiguous && match.score >= SUGGEST_MATCH_SCORE
+      if (usable && !getModelRow.get(...own(owner), match.modelId)) continue
+      const state = !usable ? 'unmatched' : match.score >= AUTO_MATCH_SCORE ? 'auto' : 'suggested'
+      const modelId = usable ? match.modelId : null
+      const score = match?.score ?? null
+      if (job.model_id !== modelId || job.match_state !== state || job.match_score !== score) {
+        setMatch.run(modelId, state, score, ...own(owner), id)
       }
+      if (state === 'auto') applyPrintResult(owner, match!.modelId, job.result)
+      counts[state] += 1
     }
     return counts
+  })
+
+  async function matchPrints(owner: Owner): Promise<LibraryMatchCounts> {
+    const jobs = jobsNeedingMatch.all(...own(owner))
+    if (!jobs.length) return { auto: 0, suggested: 0, unmatched: 0 }
+    const matcher = createJobMatcher(matchCandidates(owner))
+    const scored: { job: PrintRow; match: JobMatch | null }[] = []
+    for (const [i, job] of jobs.entries()) {
+      if (i % MATCH_SLICE === 0) await pause()
+      scored.push({ job, match: matcher({ title: job.title, grams: job.grams, startedAt: job.started_at }) })
+    }
+    return applyMatches(owner, scored)
   }
 
   const importJobs = db.transaction((owner: Owner, jobs: LibraryImportedJob[], syncedAt: string, cursor: string) => {
@@ -827,7 +842,6 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
     }
     putState(owner, 'print_history_cursor', cursor)
     putState(owner, 'print_history_last_sync', syncedAt)
-    return matchPrints(owner)
   })
 
   // ── Collections ──
@@ -1103,9 +1117,12 @@ export function createLibraryRepository(db: SqliteDatabase): LibraryRepository {
       setMatch.run(null, 'rejected', job.match_score, ...own(owner), job.id)
       return toPrint(getPrintRow.get(...own(owner), job.id)!)
     },
-    async importJobs(owner, jobs, syncedAt, cursor) { return importJobs(owner, jobs, syncedAt, cursor) },
+    async importJobs(owner, jobs, syncedAt, cursor) {
+      importJobs(owner, jobs, syncedAt, cursor)
+      return matchPrints(owner)
+    },
     async printHistoryCursor(owner) { return stateValue<string | null>(owner, 'print_history_cursor', null) },
-    async matchPrints(owner) { return db.transaction(() => matchPrints(owner))() },
+    matchPrints,
 
     async listCollections(owner) {
       const counts = new Map(manualCounts.all(...own(owner)).map(r => [r.collection_id, r.n]))
