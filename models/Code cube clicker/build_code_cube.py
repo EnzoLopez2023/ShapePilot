@@ -4,7 +4,7 @@
 
 Switch fit, cap, base and keyring loop all come from ../EL clicker/build_clicker.py; only the mark
 is drawn here. The cube's three faces are raised to different heights, so it reads as a cube under
-the thumb as well as by eye.
+the thumb as well as by eye. The maker's EL mark is inlaid flush in the underside of the base.
 """
 import os
 import sys
@@ -26,7 +26,10 @@ BRACKET_W, BRACKET_H = 5.2, 13.6   # centreline size of one bracket
 BRACKET_GAP = 1.6                  # cube side to the bracket's nearest edge
 BRACKET_T = 2.0
 CLOSE_R = 14.0                     # a soft waist either side of the cube, not a wavy edge
-CAP_COLOR, BRACKET_COLOR, CUBE_COLOR, BASE_COLOR = 1, 2, 2, 2
+MAKER_H = 19.0                     # height of the EL mark under the base
+MAKER_T = 0.6                      # inlay depth: three 0.2 mm layers, under the 1 mm floor of the post well
+MAKER_EDGE = 3.0                   # least base showing round it
+CAP_COLOR, BRACKET_COLOR, CUBE_COLOR, BASE_COLOR, MAKER_COLOR = 1, 2, 2, 2, 1
 
 
 def hexpt(deg):
@@ -55,8 +58,24 @@ def raised(dx, dy):
                 cube=ck.Manifold.batch_boolean([up(p, FACE_T[k]) for k, p in faces().items()], ck.OpType.Add))
 
 
+def maker_mark(outer):
+    """The EL mark, mirrored so it reads right when the clicker is turned over sideways."""
+    g = ck.logo()
+    k = MAKER_H / (g.bounds[3] - g.bounds[1])
+    g = affinity.scale(g, -k, k, origin=(0, 0))
+    x0, y0, x1, y1 = outer.bounds
+    g = affinity.translate(g, (x0 + x1) / 2, (y0 + y1) / 2)
+    assert outer.buffer(-MAKER_EDGE).contains(g) and MAKER_T < ck.WELL_Z
+    return g
+
+
 def build():
-    return ck.build(unary_union([*faces().values(), brackets()]), raised, CLOSE_R)
+    solids, shapes = ck.build(unary_union([*faces().values(), brackets()]), raised, CLOSE_R)
+    g = maker_mark(shapes["outer"])
+    solids["maker"] = ck.prism(g, 0, MAKER_T)
+    for k in ("base", "base_keyring"):
+        solids[k] = solids[k] - ck.prism(g, -1, MAKER_T)
+    return solids, shapes
 
 
 if __name__ == "__main__":
@@ -64,7 +83,8 @@ if __name__ == "__main__":
     m = {k: ck.to_mesh(v) for k, v in solids.items()}
     ck.write_3mf_parts(f"{HERE}/code_cube_cap.3mf", [("Cap", m["cap"], CAP_COLOR), ("Brackets", m["brackets"], BRACKET_COLOR),
                                                      ("Cube", m["cube"], CUBE_COLOR)], "Code cube clicker cap")
-    ck.write_3mf_parts(f"{HERE}/code_cube_base.3mf", [("Base", m["base"], BASE_COLOR)], "Code cube clicker base")
-    ck.write_3mf_parts(f"{HERE}/code_cube_base_keyring.3mf", [("Base", m["base_keyring"], BASE_COLOR)], "Code cube clicker base, keyring")
+    ck.write_3mf_parts(f"{HERE}/code_cube_base.3mf", [("Base", m["base"], BASE_COLOR), ("EL logo", m["maker"], MAKER_COLOR)], "Code cube clicker base")
+    ck.write_3mf_parts(f"{HERE}/code_cube_base_keyring.3mf", [("Base", m["base_keyring"], BASE_COLOR), ("EL logo", m["maker"], MAKER_COLOR)],
+                         "Code cube clicker base, keyring")
     for k, t in m.items():
         print(f"{k:13s} {np.round(t.extents, 2)} mm  {t.volume / 1000:.2f} cm3  bodies {t.body_count}")
