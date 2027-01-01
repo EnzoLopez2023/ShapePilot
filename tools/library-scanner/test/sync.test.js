@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { fixture } from './helpers.js'
 import { ScanCache } from '../src/scan.js'
 import { applySavedPlan, runSync } from '../src/run.js'
+import { LibraryClient, pushSnapshot } from '../src/sync.js'
 import { createHelper } from '../src/helper.js'
 import { modelIndex } from '../src/models.js'
 import { startTestServer, stubVerifier, validClaims } from '../../../test/helpers/server.ts'
@@ -39,6 +40,19 @@ const app = (path, init = {}) =>
     ...init,
     headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json', ...init.headers },
   }).then((r) => r.json())
+
+test('a library larger than one request reaches the server whole', async () => {
+  const { config } = fixture()
+  const { token } = await app('/api/library/devices', { method: 'POST', body: JSON.stringify({ name: 'Big Mac' }) })
+  const client = new LibraryClient({ ...config, serverUrl: base, deviceToken: token })
+  const models = Array.from({ length: 1001 }, (_, i) => ({ id: `b16${String(i).padStart(8, '0')}`, title: `Model ${i}`, category: 'Bulk', gallery: [], files: [] }))
+  const push = (list) => pushSnapshot(config, client, { models: list, plan: null, cache: null, startedAt: new Date().toISOString() })
+  assert.equal((await push(models)).missing, 0)
+  assert.equal((await app('/api/library/models?category=Bulk')).total, 1001)
+  // Leave nothing present for the next test, which counts on an empty Library.
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal((await push([])).missing, 1001)
+})
 
 test('organize, sync, edit in the app, and pull the edit back to disk', async () => {
   const { lib, config } = fixture()

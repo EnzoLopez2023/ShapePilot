@@ -8,6 +8,8 @@ import { OpLog, listBatches, rewrite } from './fsops.js'
 import { walkModelJsons } from './models.js'
 
 const MAX_BODY_BYTES = 6 * 1024 * 1024
+/** The server ignores models past this many in one request (LIBRARY_LIMITS.modelsPerSync). */
+const MAX_MODELS_PER_REQUEST = 500
 
 export class LibraryClient {
   constructor(config, fetchImpl = fetch) {
@@ -158,13 +160,13 @@ export function applyEdits(config, edits, index) {
   return applied
 }
 
-function chunkBySize(items, maxBytes) {
+function chunkModels(items, maxBytes, maxItems) {
   const chunks = []
   let current = []
   let size = 0
   for (const item of items) {
     const bytes = Buffer.byteLength(JSON.stringify(item))
-    if (current.length && size + bytes > maxBytes) {
+    if (current.length && (size + bytes > maxBytes || current.length >= maxItems)) {
       chunks.push(current)
       current = []
       size = 0
@@ -200,7 +202,7 @@ export async function pushSnapshot(config, client, { models, plan, cache, starte
       uploaded += 1
     }
   }
-  for (const chunk of chunkBySize(models, MAX_BODY_BYTES)) {
+  for (const chunk of chunkModels(models, MAX_BODY_BYTES, MAX_MODELS_PER_REQUEST)) {
     const res = await client.call('POST', '/api/library/sync/models', { startedAt, models: chunk })
     if (res.errors?.length) console.warn('ShapePilot rejected some models:', res.errors)
   }
