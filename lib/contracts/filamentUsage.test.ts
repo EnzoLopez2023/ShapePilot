@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 import {
-  candidatesFor, computeFilamentUsage, matchSource, normalizeColor, normalizeSource,
+  candidatesFor, computeFilamentUsage, filamentPrintsOf, matchSource, normalizeColor, normalizeSource,
 } from './filamentUsage.ts'
 import type { FilamentUsageMapping } from './filamentUsage.ts'
 import type { ElementJob, ElementJobResult, ElementMaterialUsage } from './elementStatistics.ts'
@@ -193,9 +193,53 @@ describe('computing usage', () => {
     const usage = computeFilamentUsage(history(), [])
     assert.deepEqual(usage.coverage, {
       prints: 5, since: '2026-09-05T10:00:00Z', grams: 572, unweighedEntries: 1,
+      // No run time was reported, so the stopped print counts in full.
+      stopped: { prints: 1, slicedGrams: 342, grams: 342, untimed: 1 },
     })
     // The unweighed white print still matched, at zero grams.
     assert.equal(usage.colors.find(color => color.key === JADE)?.grams, 0)
+  })
+})
+
+describe('prints that stopped early', () => {
+  const COCOA_PLA = { material: 'PLA', filamentId: 'GFA00', color: '#6F5034FF' }
+  const stopped = (ran: number | null, sliced: number | null, result: ElementJobResult = 'failed_or_aborted') => ({
+    ...job([{ ...COCOA_PLA, estimatedWeightGrams: 200 }], { result }),
+    actualDurationSeconds: ran, estimatedDurationSeconds: sliced,
+  })
+  const gramsOf = (...jobs: ElementJob[]) => computeFilamentUsage(jobs, []).colors[0].grams
+
+  test('a 200 g job cancelled on its first layer counts for minutes, not for 200 g', () => {
+    const usage = computeFilamentUsage([stopped(600, 12_000)], [])
+    assert.equal(usage.colors[0].grams, 10)
+    assert.equal(usage.colors[0].failedGrams, 10)
+    assert.deepEqual(usage.coverage.stopped, { prints: 1, slicedGrams: 200, grams: 10, untimed: 0 })
+  })
+
+  test('never more than the slice, however long it sat', () => {
+    assert.equal(gramsOf(stopped(90_000, 12_000)), 200)
+  })
+
+  test('without both times it counts in full, and says so', () => {
+    for (const print of [stopped(null, 12_000), stopped(600, null), stopped(600, 0)]) {
+      assert.equal(gramsOf(print), 200)
+      assert.equal(computeFilamentUsage([print], []).coverage.stopped.untimed, 1)
+    }
+  })
+
+  test('a completed print counts in full, however fast it ran', () => {
+    assert.equal(gramsOf(stopped(6_000, 12_000, 'completed')), 200)
+  })
+
+  test('print by print adds up to the same totals', () => {
+    const mystery = { material: 'PLA', filamentId: 'GFA00', color: '#307FE2FF', estimatedWeightGrams: 30 }
+    const history = [stopped(600, 12_000), stopped(1, 1, 'completed'), job([mystery]), job([])]
+    const prints = filamentPrintsOf(history, [])
+    assert.equal(prints.length, 3, 'a print that reported no filament is not one of them')
+    const parts = prints.flatMap(print => print.parts)
+    assert.equal(parts.filter(part => part.key === COCOA).reduce((sum, part) => sum + part.grams, 0),
+      computeFilamentUsage(history, []).colors[0].grams)
+    assert.deepEqual(parts.at(-1), { key: null, material: 'PLA', color: '#307FE2', grams: 30 })
   })
 })
 

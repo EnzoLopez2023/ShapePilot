@@ -1,5 +1,5 @@
-// Where the usage numbers come from, and the place to settle what the matcher
-// could not.
+// Which catalogue colour each reported filament counts as, and the place to
+// settle what the matcher could not. The figures themselves are in ./insights.
 //
 // Unmatched filament is listed largest first, because a few hundred grams of an
 // unlinked colour is a reorder warning that will never fire, and a crumb of
@@ -11,25 +11,20 @@
 // in the AMS, and the person who made it is the one who may later know better.
 import { useMemo } from 'react'
 import {
-  Autocomplete, Box, Button, Link, Paper, Stack, TextField, Typography,
+  Autocomplete, Box, Button, Paper, Stack, TextField, Typography,
 } from '@mui/material'
-import { Link as RouterLink } from 'react-router-dom'
 import { FILAMENT_CATALOG } from '../../../../lib/contracts/bambuFilaments.ts'
 import { sourceId } from '../../../../lib/contracts/filamentUsage.ts'
 import type {
   FilamentSource, FilamentUsage, FilamentUsageMapping, UnmatchedUsage,
 } from '../../../../lib/contracts/filamentUsage.ts'
 import { colorLabel, formatGrams, sourceLabel } from '../model/usage.ts'
-import { costOf, formatMoney } from '../model/cost.ts'
-import type { KilogramPrice } from '../../../../lib/contracts/filamentOrders.ts'
 import { Swatch } from './Swatch.tsx'
 import ReminderControl from './ReminderControl.tsx'
 
 export interface UsagePanelProps {
   usage: FilamentUsage
   busy: boolean
-  /** What a kilogram of a colour cost, from the orders; null when nothing prices it. */
-  priceOf: (key: string) => KilogramPrice | null
   /** Replace every link. The page saves and reloads usage. */
   onMappings: (mappings: FilamentUsageMapping[]) => void
 }
@@ -58,14 +53,7 @@ function choicesFor(entry: UnmatchedUsage): Choice[] {
 
 const hexesOf = (source: FilamentSource): string[] => (source.color ? [source.color] : ['#9E9E9E'])
 
-const formatSince = (iso: string): string =>
-  new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
-    .format(new Date(iso))
-
-export default function UsagePanel({ usage, busy, priceOf, onMappings }: UsagePanelProps) {
-  // Only the colours the matcher is sure of can be priced: an unlinked filament
-  // has no line, so its grams are counted as unpriced rather than guessed at.
-  const cost = useMemo(() => costOf(usage.colors, priceOf), [usage.colors, priceOf])
+export default function UsagePanel({ usage, busy, onMappings }: UsagePanelProps) {
   const untrackedGrams = useMemo(
     () => new Map(usage.untracked.map(entry => [sourceId(entry), entry.grams])), [usage.untracked])
 
@@ -82,41 +70,13 @@ export default function UsagePanel({ usage, busy, priceOf, onMappings }: UsagePa
   }
 
   const unmatchedGrams = usage.unmatched.reduce((total, entry) => total + entry.grams, 0)
-  const failedGrams = [...usage.colors, ...usage.unmatched, ...usage.untracked]
-    .reduce((total, entry) => total + entry.failedGrams, 0)
 
   return (
-    <Paper component="section" aria-labelledby="usage-heading" sx={{ p: 2 }}>
-      <Typography variant="h2" component="h2" id="usage-heading">Print usage</Typography>
+    <Paper component="section" aria-labelledby="links-heading" sx={{ p: 2 }}>
+      <Typography variant="h2" component="h2" id="links-heading">Filament links</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-        {usage.coverage.prints === 0
-          ? 'No recorded prints yet. '
-          : <>
-            {formatGrams(usage.coverage.grams)} across {usage.coverage.prints} prints
-            {usage.coverage.since && <> since {formatSince(usage.coverage.since)}</>}
-            {'. '}
-          </>}
-        Slicer estimates from{' '}
-        <Link component={RouterLink} to="/admin/el-ement-statistics">EL-ement Statistics</Link>
-        {failedGrams > 0 && (
-          <>; failed and aborted prints count in full ({formatGrams(failedGrams)})</>
-        )}
-        .
+        How the filament your printer reports is matched to the colours you own.
       </Typography>
-
-      {(cost.amount !== null || cost.mixedCurrencies) && (
-        <Typography variant="body2" sx={{ mt: 0.5 }}>
-          {cost.mixedCurrencies
-            ? 'Your lines are priced in more than one currency, so there is no single total.'
-            : <>
-              <Box component="span" sx={{ fontWeight: 650 }}>
-                {formatMoney(cost.amount!, cost.currency!)}
-              </Box>
-              {' '}of filament, from the {formatGrams(cost.pricedGrams)} priced from your orders
-              {cost.unpricedGrams > 0 && <> ({formatGrams(cost.unpricedGrams)} unpriced)</>}.
-            </>}
-        </Typography>
-      )}
 
       {usage.unmatched.length > 0 && (
         <Box sx={{ mt: 2 }}>

@@ -7,7 +7,7 @@ import { accessToken, apiBlobRequest, apiRequest, parseError } from '../../servi
 import type { FilamentTick } from './model/types.ts'
 import { ApiRequestError } from '../../services/errors.ts'
 import type {
-  FilamentUsageMapping, FilamentUsageReport,
+  FilamentPrint, FilamentUsageMapping, FilamentUsageReport,
 } from '../../../lib/contracts/filamentUsage.ts'
 import type {
   FilamentOrder, FilamentOrderInput, FilamentRollAdjustment,
@@ -60,6 +60,10 @@ export const getFilamentUsage = (): Promise<FilamentUsageReport | null> =>
     if (error instanceof ApiRequestError && error.status === 403) return null
     throw error
   })
+
+/** The recorded prints one by one, for the usage charts. Administrators only, like the totals. */
+export const getFilamentPrints = (): Promise<FilamentPrint[]> =>
+  apiRequest<{ prints: FilamentPrint[] }>(`${base}/usage/prints`).then(response => response.prints ?? [])
 
 /** Replace every hand-made link. Resolves with what was stored. */
 export const putUsageMappings = (mappings: readonly FilamentUsageMapping[]) =>

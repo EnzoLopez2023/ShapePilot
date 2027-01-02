@@ -8,8 +8,8 @@ import { filamentByKey, filamentLineById } from '../../../lib/contracts/bambuFil
 import type { FilamentVariant } from '../../../lib/contracts/bambuFilaments.ts'
 import type { FilamentOrder, FilamentOrderLine } from '../../../lib/contracts/filamentOrders.ts'
 import type { AmsStock, LoadedSlot } from '../../../lib/contracts/filamentStock.ts'
-import { computeFilamentUsage } from '../../../lib/contracts/filamentUsage.ts'
-import type { FilamentUsageReport } from '../../../lib/contracts/filamentUsage.ts'
+import { computeFilamentUsage, filamentPrintsOf } from '../../../lib/contracts/filamentUsage.ts'
+import type { FilamentUsageMapping, FilamentUsageReport } from '../../../lib/contracts/filamentUsage.ts'
 import { COLORS, elementJobs, sourceOf } from './jobs.ts'
 import type { DemoColor } from './jobs.ts'
 import { dayAgo, timeAgo } from './dates.ts'
@@ -113,7 +113,11 @@ const ams = (): AmsStock => ({
   ],
 })
 
+const mappings = (): FilamentUsageMapping[] => [{ source: sourceOf('petg'), key: COLORS.petg }]
+
 export const usageReport = (): FilamentUsageReport => ({
-  ...computeFilamentUsage(elementJobs(), [{ source: sourceOf('petg'), key: COLORS.petg }]),
+  ...computeFilamentUsage(elementJobs(), mappings()),
   ams: ams(),
 })
+
+export const printHistory = () => ({ prints: filamentPrintsOf(elementJobs(), mappings()) })

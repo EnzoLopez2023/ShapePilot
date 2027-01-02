@@ -16,7 +16,7 @@ import {
   syntheticElementConnection, syntheticElementJob, syntheticElementSnapshot, syntheticElementSyncState,
 } from '../fixtures/elementStatistics.ts'
 import type {
-  FilamentUsageMapping, FilamentUsageReport as FilamentUsage,
+  FilamentPrint, FilamentUsageMapping, FilamentUsageReport as FilamentUsage,
 } from '../../lib/contracts/filamentUsage.ts'
 
 const ADMIN = 'admin-token'
@@ -78,10 +78,21 @@ describe('filament usage routes', () => {
     assert.deepEqual(response.body.colors.map(color => [color.key, color.grams]), [[COCOA, 120]])
     assert.deepEqual(response.body.unmatched.map(entry => [entry.material, entry.color, entry.grams]), [
       ['PLA', '#307FE2', 300],
-      ['ABS', '#161616', 80],
+      ['ABS', '#161616', 68.57],
     ])
-    assert.equal(response.body.unmatched[1].failedGrams, 80)
+    // Sliced at 80 g over 4,200 s, and stopped at 3,600 s.
+    assert.equal(response.body.unmatched[1].failedGrams, 68.57)
     assert.equal(response.body.coverage.prints, 2)
+  })
+
+  test('serves the same history print by print', async () => {
+    const response = await server.fetchJson<{ prints: FilamentPrint[] }>(`${BASE}/prints`, { token: ADMIN })
+    assert.equal(response.status, 200)
+    const parts = response.body.prints.flatMap(print => print.parts.map(part => [print.result, part.key, part.grams]))
+    assert.deepEqual(parts.sort((a, b) => Number(a[2]) - Number(b[2])), [
+      ['failed_or_aborted', null, 68.57], ['completed', COCOA, 120], ['completed', null, 300],
+    ])
+    assert.equal((await server.fetchJson(`${BASE}/prints`, { token: USER })).status, 403)
   })
 
   test('carries the AMS of the printer being recorded, matched to catalogue colours', async () => {
@@ -128,7 +139,7 @@ describe('filament usage routes', () => {
     const usage = (await get()).body
     assert.equal(usage.colors.find(color => color.key === BLUE)?.grams, 300)
     assert.deepEqual(usage.unmatched, [])
-    assert.deepEqual(usage.untracked.map(entry => [entry.color, entry.grams]), [['#161616', 80]])
+    assert.deepEqual(usage.untracked.map(entry => [entry.color, entry.grams]), [['#161616', 68.57]])
 
     // Removing the links puts both back in the unmatched list.
     await put({ mappings: [] })

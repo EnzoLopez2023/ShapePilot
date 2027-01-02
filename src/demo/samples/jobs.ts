@@ -29,6 +29,8 @@ export interface DemoJob {
   /** The Library model it printed, by its number in library.ts. */
   model?: number
   failed?: true
+  /** How long a failed one ran; `minutes` is what it was sliced to take. */
+  ranMinutes?: number
   /** The name was close but not certain, so the Library asks. */
   suggested?: number
 }
@@ -53,7 +55,7 @@ export const JOBS: readonly DemoJob[] = [
   { daysAgo: 45, title: 'Drawer bins, assorted - plate 2', color: 'jade', grams: 198, minutes: 377, model: 1 },
   { daysAgo: 49, title: 'Lamp shade test ring', color: 'ivory', grams: 90, minutes: 171 },
   { daysAgo: 53, title: 'Drill bit holder', color: 'black', grams: 288, minutes: 515, model: 3 },
-  { daysAgo: 54, title: 'Drill bit holder', color: 'black', grams: 74, minutes: 132, model: 3, failed: true },
+  { daysAgo: 54, title: 'Drill bit holder', color: 'black', grams: 296, minutes: 528, model: 3, failed: true, ranMinutes: 132 },
   { daysAgo: 60, title: 'Drawer bins, assorted - plate 1', color: 'jade', grams: 214, minutes: 405, model: 1 },
   { daysAgo: 66, title: 'AA battery box', color: 'pumpkin', grams: 276, minutes: 501, model: 6 },
   { daysAgo: 71, title: 'herringbone_pot_tall', color: 'jade', grams: 310, minutes: 571, suggested: 8 },
@@ -97,8 +99,8 @@ export const elementJobs = (): ElementJob[] => JOBS.map((job, index) => ({
   result: job.failed ? 'failed_or_aborted' : 'completed',
   rawStatus: null,
   startedAt: startOf(job),
-  endedAt: new Date(Date.parse(startOf(job)) + job.minutes * 60_000).toISOString(),
-  actualDurationSeconds: job.minutes * 60,
+  endedAt: new Date(Date.parse(startOf(job)) + (job.ranMinutes ?? job.minutes) * 60_000).toISOString(),
+  actualDurationSeconds: (job.ranMinutes ?? job.minutes) * 60,
   estimatedDurationSeconds: job.minutes * 60,
   estimatedWeightGrams: job.grams,
   estimatedLength: null,

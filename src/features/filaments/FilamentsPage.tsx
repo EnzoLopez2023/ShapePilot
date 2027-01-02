@@ -15,7 +15,7 @@
 // gone from the shop, and a page you shop from should show what you can buy.
 // The ones you have bought are never hidden -- a spool outlives its listing.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material'
+import { Alert, Box, Button, Link, Paper, Stack, Typography } from '@mui/material'
 import { Link as RouterLink } from 'react-router-dom'
 import {
   FILAMENT_LINES, filamentsOfLine,
@@ -28,11 +28,14 @@ import FilterBar from './components/FilterBar.tsx'
 import type { StatusFilter } from './model/shelf.ts'
 import { formatExactGrams, rollsLabel } from './model/shelf.ts'
 import UsagePanel from './components/UsagePanel.tsx'
-import { getFilamentUsage, getOrders, putUsageMappings, setRollsFinished } from './service.ts'
+import MoneyPanel from './components/insights/MoneyPanel.tsx'
+import ActivityPanel from './components/insights/ActivityPanel.tsx'
+import { soleCurrency } from './model/insights.ts'
+import { getFilamentPrints, getFilamentUsage, getOrders, putUsageMappings, setRollsFinished } from './service.ts'
 import type { OrderBook } from './service.ts'
 import { sourceId } from '../../../lib/contracts/filamentUsage.ts'
 import type {
-  FilamentSource, FilamentUsageMapping, FilamentUsageReport,
+  FilamentPrint, FilamentSource, FilamentUsageMapping, FilamentUsageReport,
 } from '../../../lib/contracts/filamentUsage.ts'
 import { ledgerOf, priceBookOf } from '../../../lib/contracts/filamentOrders.ts'
 import type { ColorLedger } from '../../../lib/contracts/filamentOrders.ts'
@@ -43,8 +46,33 @@ import { triggerDownload } from '../../export/download.ts'
 import ReorderBanner from './components/ReorderBanner.tsx'
 import AmsPanel from './components/AmsPanel.tsx'
 
+interface UsageHistory {
+  usage: FilamentUsageReport
+  /** Null when only this part could not be read; `printsError` says why. */
+  prints: FilamentPrint[] | null
+  printsError: string | null
+  /** When it was read: the day the charts end on, held still between renders. */
+  readAt: Date
+}
+
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : 'The inventory could not be reached.'
+
+/**
+ * Totals, then the prints behind them; null for an account that may not see
+ * either. The prints only feed charts, so losing them must not take the totals
+ * with them: the shelf is worked out from those.
+ */
+async function readUsage(): Promise<UsageHistory | null> {
+  const usage = await getFilamentUsage()
+  if (!usage) return null
+  const readAt = new Date()
+  try {
+    return { usage, prints: await getFilamentPrints(), printsError: null, readAt }
+  } catch (error) {
+    return { usage, prints: null, printsError: messageOf(error), readAt }
+  }
+}
 
 interface Section {
   id: string
@@ -89,7 +117,8 @@ export default function FilamentsPage() {
   const searchRef = useRef<HTMLInputElement>(null)
   // null: this account may not see usage, so the page shows without it.
   // undefined: not loaded yet, or it failed and `usageError` says why.
-  const [usage, setUsage] = useState<FilamentUsageReport | null | undefined>(undefined)
+  const [history, setHistory] = useState<UsageHistory | null | undefined>(undefined)
+  const usage = history && history.usage
   const [usageError, setUsageError] = useState<string | null>(null)
   const [linking, setLinking] = useState(false)
 
@@ -103,8 +132,8 @@ export default function FilamentsPage() {
     // Separate on purpose. Usage is a second opinion on the page, and the
     // statistics history being unreachable must never hide what was bought.
     setUsageError(null)
-    void getFilamentUsage()
-      .then(result => { if (!cancelled) setUsage(result) })
+    void readUsage()
+      .then(result => { if (!cancelled) setHistory(result) })
       .catch(error => { if (!cancelled) setUsageError(messageOf(error)) })
     return () => { cancelled = true }
   }, [])
@@ -123,6 +152,8 @@ export default function FilamentsPage() {
 
   const priceOf = useMemo(() => priceBookOf(book?.orders ?? []), [book])
 
+  const currency = useMemo(() => soleCurrency(book?.orders ?? []).currency, [book])
+
   const markFinished = useCallback((key: string, finished: number) => {
     setMarking(true)
     setSaveError(null)
@@ -136,8 +167,8 @@ export default function FilamentsPage() {
     setLinking(true)
     setUsageError(null)
     void putUsageMappings(mappings)
-      .then(() => getFilamentUsage())
-      .then(result => setUsage(result))
+      .then(() => readUsage())
+      .then(result => setHistory(result))
       .catch(error => setUsageError(messageOf(error)))
       .finally(() => setLinking(false))
   }, [])
@@ -307,6 +338,7 @@ export default function FilamentsPage() {
               )}
             </>
           ) : 'Every Bambu Lab spool and refill the catalogue lists.'}
+          {book && history?.prints && <> · <Link href="#usage-heading">Usage and cost</Link></>}
         </Typography>
       </Box>
 
@@ -314,6 +346,13 @@ export default function FilamentsPage() {
         <Alert severity="warning">
           <Typography variant="body2" sx={{ fontWeight: 600 }}>Not saved</Typography>
           <Typography variant="body2">{saveError}</Typography>
+        </Alert>
+      )}
+
+      {!usageError && history?.printsError && (
+        <Alert severity="warning">
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>Usage charts unavailable</Typography>
+          <Typography variant="body2">{history.printsError}</Typography>
         </Alert>
       )}
 
@@ -393,8 +432,23 @@ export default function FilamentsPage() {
         />
       ))}
 
-      {book && usage && (
-        <UsagePanel usage={usage} busy={linking} priceOf={priceOf} onMappings={saveMappings} />
+      {book && history && (
+        <>
+          {history.prints && (
+            <MoneyPanel
+              usage={history.usage}
+              prints={history.prints}
+              orders={book.orders}
+              ledgers={ledgers}
+              priceOf={priceOf}
+              now={history.readAt}
+            />
+          )}
+          {history.prints && history.prints.length > 0 && (
+            <ActivityPanel prints={history.prints} currency={currency} priceOf={priceOf} now={history.readAt} />
+          )}
+          <UsagePanel usage={history.usage} busy={linking} onMappings={saveMappings} />
+        </>
       )}
 
       <FilamentSheet

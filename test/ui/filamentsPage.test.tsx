@@ -12,7 +12,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import FilamentsPage from '../../src/features/filaments/FilamentsPage.tsx'
-import { computeFilamentUsage } from '../../lib/contracts/filamentUsage.ts'
+import { computeFilamentUsage, filamentPrintsOf } from '../../lib/contracts/filamentUsage.ts'
 import type { FilamentUsageMapping } from '../../lib/contracts/filamentUsage.ts'
 import type { ElementJob } from '../../lib/contracts/elementStatistics.ts'
 import { syntheticElementSnapshot, syntheticRecordedElementJob } from '../fixtures/elementStatistics.ts'
@@ -67,6 +67,7 @@ let orders: FilamentOrder[] = []
 let adjustments: FilamentRollAdjustment[] = []
 let adjustmentPuts: FilamentRollAdjustment[] = []
 let failLoad = false
+let failPrints = false
 // Usage is administrator data. `admin: false` answers 403, as the server does
 // for everyone else; otherwise usage is computed from `jobs` and `mappings` by
 // the real matcher, so the page is tested against the numbers it would get.
@@ -88,6 +89,10 @@ const stubFetch = () => vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?:
       mappings = (JSON.parse(String(init?.body)) as { mappings: FilamentUsageMapping[] }).mappings
       mappingPuts.push(mappings)
       return Response.json({ mappings })
+    }
+    if (path.endsWith('/usage/prints')) {
+      if (failPrints) return Response.json({ error: { code: 'internal', message: 'No.' } }, { status: 500 })
+      return Response.json({ prints: filamentPrintsOf(jobs, mappings) })
     }
     return Response.json({
       ...computeFilamentUsage(jobs, mappings),
@@ -132,6 +137,7 @@ beforeEach(() => {
   adjustments = []
   adjustmentPuts = []
   failLoad = false
+  failPrints = false
   admin = false
   jobs = []
   mappings = []
@@ -458,14 +464,77 @@ test('an old reading says when it was taken; an unreported percentage never warn
   await within(sheet).findByText('In A2')
 })
 
-test('usage is costed from what was paid for it', async () => {
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+
+test('the shelf, the prints and the orders are each valued at what was paid', async () => {
+  admin = true
+  orders = [bought('2026-09-04', [roll(JADE, 'spool', 2, 20)])]
+  jobs = [{ ...used('p1', '#FFFFFF', 500), startedAt: daysAgo(3) }]
+  draw()
+  const panel = await screen.findByRole('region', { name: 'Print usage' })
+  const figure = (label: string) => within(panel).getByText(label, { selector: 'dt' }).parentElement!.textContent
+  expect(figure('On the shelf now')).toMatch(/\$30\.00.*1\.5 kg · 2 rolls/)
+  expect(figure('Completed prints')).toMatch(/\$10\.00.*500 g · 1 print/)
+  expect(figure('Filament bought')).toMatch(/\$40\.00/)
+  expect(figure('Average price')).toMatch(/\$20\.00\/kg/)
+})
+
+// The page used to price a print cancelled on its first layer at its full slice.
+test('a cancelled print counts for the minutes it ran, and never as money', async () => {
   admin = true
   orders = [bought('2026-09-04', [roll(JADE, 'spool', 1, 20)])]
-  jobs = [used('p1', '#FFFFFF', 1000)]
+  jobs = [
+    { ...used('done', '#FFFFFF', 100), startedAt: daysAgo(3) },
+    {
+      ...used('cancelled', '#FFFFFF', 200), startedAt: daysAgo(2), result: 'failed_or_aborted',
+      actualDurationSeconds: 600, estimatedDurationSeconds: 12_000,
+    },
+  ]
   draw()
-  // 1 kg of a colour bought at 20 a kilogram.
-  const line = await screen.findByText(/of filament, from the/)
-  expect(line.textContent).toMatch(/\$20\.00/)
+  const panel = await screen.findByRole('region', { name: 'Print usage' })
+  expect(within(panel).getByText(/^1 print stopped early and used about 10 g/)).toBeTruthy()
+  expect(within(panel).getByText('Completed prints', { selector: 'dt' }).parentElement!.textContent).toMatch(/\$2\.00/)
+  expect(tileOf('PLA Basic Jade White 10100').getAttribute('aria-label')).toMatch(/890 g available, 110 g used/)
+})
+
+test('the range and the measure scope every usage chart', async () => {
+  const user = userEvent.setup()
+  admin = true
+  orders = [bought('2026-09-04', [roll(JADE, 'spool', 1, 20), roll(BLACK, 'spool', 1, 20)])]
+  jobs = [
+    { ...used('new', '#FFFFFF', 100), startedAt: daysAgo(3) },
+    { ...used('old', '#000000', 300), startedAt: daysAgo(70) },
+  ]
+  draw()
+  const panel = await screen.findByRole('region', { name: 'What you print with' })
+  const colours = () => within(within(panel).getByRole('list', { name: 'Most used colours' })).getAllByRole('listitem')
+  expect(colours().map(row => row.textContent)).toEqual([
+    expect.stringMatching(/Black 10101\$6\.00/), expect.stringMatching(/Jade White 10100\$2\.00/),
+  ])
+  await user.click(within(panel).getByRole('button', { name: '30 days' }))
+  await user.click(within(panel).getByRole('button', { name: 'Weight' }))
+  expect(colours().map(row => row.textContent)).toEqual([expect.stringMatching(/Jade White 10100100 g/)])
+  expect(within(panel).getAllByRole('img')).toHaveLength(30)
+})
+
+test('without orders the charts speak in weight alone', async () => {
+  admin = true
+  jobs = [{ ...used('p', '#FFFFFF', 100), startedAt: daysAgo(3) }]
+  draw()
+  const panel = await screen.findByRole('region', { name: 'What you print with' })
+  expect(within(panel).queryByRole('button', { name: 'Cost' })).toBeNull()
+  expect(panel.textContent).not.toMatch(/\$/)
+})
+
+test('losing the chart data keeps the shelf and says so', async () => {
+  admin = true
+  failPrints = true
+  orders = [bought('2026-09-04', [roll(GREEN, 'spool')])]
+  jobs = [used('g1', '#00AE42FF', 79)]
+  draw()
+  await screen.findByText('Usage charts unavailable')
+  expect(tileOf('PLA Basic Bambu Green 10501').getAttribute('aria-label')).toMatch(/921 g available, 79 g used/)
+  expect(screen.queryByRole('region', { name: 'Print usage' })).toBeNull()
 })
 
 test('the AMS is drawn with every tray, and names what is in each', async () => {

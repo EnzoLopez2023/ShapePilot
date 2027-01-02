@@ -19,7 +19,7 @@ import {
 import { shelfOf } from '../filaments/shelf.ts'
 import { ownedOf } from '../../lib/contracts/filamentOrders.ts'
 import { requireRole } from '../auth/requireRole.ts'
-import { computeFilamentUsage } from '../../lib/contracts/filamentUsage.ts'
+import { computeFilamentUsage, filamentPrintsOf } from '../../lib/contracts/filamentUsage.ts'
 import type { FilamentUsageReport } from '../../lib/contracts/filamentUsage.ts'
 import { amsStockOf } from '../../lib/contracts/filamentStock.ts'
 import { REPORT_JOB_LIMIT } from '../element/synchronization.ts'
@@ -202,18 +202,36 @@ export function createFilamentRouter(
   // account's own -- an administrator's links do not rewrite anyone else's.
   const adminOnly = requireRole('admin', repos.memberships)
 
+  const recordedJobs = async () => {
+    const jobs = await repos.elementStatistics.listJobs(null, REPORT_JOB_LIMIT + 1)
+    if (jobs.length > REPORT_JOB_LIMIT) {
+      throw new ApiError(413, 'report_limit',
+        'The recorded history exceeds 50,000 jobs, so usage cannot be totalled in one pass.')
+    }
+    return jobs
+  }
+
+  // Print by print, for the charts. Apart from the totals because the app shell
+  // reads those on every page, and only the Filaments page draws these. Dates
+  // travel whole: which day a print belongs to depends on where the reader is.
+  router.get('/usage/prints', adminOnly, (req, res, next) => {
+    void (async () => {
+      const [jobs, mappings] = await Promise.all([
+        recordedJobs(),
+        repos.filamentUsageMappings.list(ownerOf(req)),
+      ])
+      res.json({ prints: filamentPrintsOf(jobs, mappings) })
+    })().catch(next)
+  })
+
   router.get('/usage', adminOnly, (req, res, next) => {
     void (async () => {
       const owner = ownerOf(req)
       const [jobs, mappings, settings] = await Promise.all([
-        repos.elementStatistics.listJobs(null, REPORT_JOB_LIMIT + 1),
+        recordedJobs(),
         repos.filamentUsageMappings.list(owner),
         repos.elementStatistics.getSettings(),
       ])
-      if (jobs.length > REPORT_JOB_LIMIT) {
-        throw new ApiError(413, 'report_limit',
-          'The recorded history exceeds 50,000 jobs, so usage cannot be totalled in one pass.')
-      }
       // The AMS of the printer the statistics page is recording, as last saved.
       // Reported even when old: the panel shows when it was taken, and a stale
       // percentage is still the best reading there is.

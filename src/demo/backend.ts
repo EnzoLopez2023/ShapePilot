@@ -8,7 +8,7 @@ import { SHIPPED_DESIGNER_DEFAULTS } from '../features/settings/preferences.ts'
 import type { SettingsResponse, ThemePreference } from '../features/settings/preferences.ts'
 import { DEFAULT_THEME_PALETTE, isThemePaletteId } from '../../lib/contracts/themePalettes.ts'
 import { ledgerOf, ownedOf } from '../../lib/contracts/filamentOrders.ts'
-import { orderBook, usageReport } from './samples/filaments.ts'
+import { orderBook, printHistory, usageReport } from './samples/filaments.ts'
 import * as library from './samples/library.ts'
 import { maintenanceRecord } from './samples/maintenance.ts'
 import * as workbench from './samples/workbench.ts'
@@ -70,6 +70,7 @@ const ROUTES: readonly Route[] = [
   }],
   [/^\/filaments\/orders$/, orderBook],
   [/^\/filaments\/usage$/, usageReport],
+  [/^\/filaments\/usage\/prints$/, printHistory],
   [/^\/maintenance$/, maintenanceRecord],
   [/^\/notifications\/push$/, () => ({ enabled: false, publicKey: null, eligible: false })],
 
